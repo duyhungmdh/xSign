@@ -321,8 +321,7 @@ extension TabBarCustomizationView {
 	
 	private func _subtitle(_ tab: TabEnum) -> LocalizedStringKey {
 		switch tab {
-		case .files:        return "Trình quản lý tệp"
-		case .sources:      return "Nguồn và kho ứng dụng"
+		case .files:        return "Trình quản lý dự án và tệp"
 		case .library:      return "Ứng dụng đã nhập và đã ký"
 		case .settings:     return "Cài đặt ứng dụng"
 		case .certificates: return "Quản lý chứng chỉ"

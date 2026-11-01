@@ -6,6 +6,8 @@
 //
 //  xSign v1.9.5: danh sách tab trên thanh, tab mặc định và icon đọc từ `XSignTabConfig.launch`
 //  (cấu hình người dùng chỉnh trong Cài đặt → Điều chỉnh thanh điều hướng).
+//  xSign v1.9.8: Tệp → "Dự án", Thư viện → "Ứng dụng"; đổi icon Dự án / Ứng dụng / App Store / Tải về;
+//  Tab Nguồn đã xoá (App Store thay thế, cùng nội dung); Chứng chỉ không còn là tab trên thanh (vào qua Cài đặt).
 //
 
 import SwiftUI
@@ -13,7 +15,6 @@ import NimbleViews
 
 enum TabEnum: String, CaseIterable, Hashable {
     case files
-	case sources
 	case library
 	case settings
 	case certificates
@@ -21,9 +22,8 @@ enum TabEnum: String, CaseIterable, Hashable {
     case downloader
 	var title: String {
 		switch self {
-        case .files:        return .localized("Files")
-		case .sources:     	return .localized("Sources")
-		case .library: 		return .localized("Library")
+        case .files:        return .localized("Dự án")
+		case .library: 		return .localized("Ứng dụng")
 		case .settings: 	return .localized("Settings")
 		case .certificates:	return .localized("Certificates")
 		case .appstore: 	return .localized("App Store")
@@ -43,13 +43,12 @@ enum TabEnum: String, CaseIterable, Hashable {
 	
 	var defaultIcon: String {
 		switch self {
-        case .files:        return "folder.fill"
-		case .sources: 		return "globe.desk"
-		case .library: 		return "square.grid.2x2"
+        case .files:        return "shippingbox.fill"
+		case .library: 		return "tray.full.fill"
 		case .settings: 	return "gearshape.2"
 		case .certificates: return "person.text.rectangle"
-		case .appstore: 	return "plus.app.fill"
-        case .downloader:    return "square.and.arrow.down.fill"
+		case .appstore: 	return "globe.desk"
+        case .downloader:    return "folder.fill"
 		}
 	}
 	
@@ -57,7 +56,6 @@ enum TabEnum: String, CaseIterable, Hashable {
 	static func view(for tab: TabEnum) -> some View {
 		switch tab {
         case .files: FilesView()
-		case .sources: SourcesView()
 		case .library: LibraryView()
 		case .settings: SettingsView()
 		case .certificates: NBNavigationView(.localized("Certificates")) { CertificatesView() }
@@ -82,9 +80,10 @@ enum TabEnum: String, CaseIterable, Hashable {
 		return XSignTabConfig.launch.visibleTabs
 	}
 	
-	/// Tab chỉ hiện ở thanh bên iPad / iOS 18 (Chứng chỉ). Đã lên thanh chính thì không lặp lại ở đây
-	static var customizableTabs: [TabEnum] {
-		return [TabEnum.certificates].filter { !XSignTabConfig.launch.visible.contains($0.rawValue) }
+	/// v1.9.8: Chứng chỉ không còn là tab trên thanh điều hướng, cũng không có trong danh sách "Chưa thêm"
+	/// (Chứng chỉ vẫn vào được qua Cài đặt → Chứng chỉ)
+	var isAvailableOnBar: Bool {
+		return self != .certificates
 	}
 	
 	/// Tab mở đầu tiên sau khi khởi động

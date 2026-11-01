@@ -1,6 +1,6 @@
 //
 //  XSignTabConfig.swift
-//  xSign v1.9.5
+//  xSign v1.9.5 (v1.9.8: loại Chứng chỉ khỏi thanh điều hướng, bỏ tab Nguồn)
 //
 //  Cấu hình thanh điều hướng do người dùng chỉnh (Cài đặt → Tính năng → Điều chỉnh thanh điều hướng).
 //  Lưu trong UserDefaults, đọc MỘT LẦN lúc mở app (`launch`), nên thay đổi có hiệu lực ở lần khởi động sau.
@@ -55,7 +55,7 @@ struct XSignTabConfig: Codable, Equatable {
 	func sanitized() -> XSignTabConfig {
 		var seen = Set<String>()
 		var list: [String] = []
-		for raw in visible where TabEnum(rawValue: raw) != nil && !seen.contains(raw) {
+		for raw in visible where TabEnum(rawValue: raw)?.isAvailableOnBar == true && !seen.contains(raw) {
 			seen.insert(raw)
 			list.append(raw)
 		}
@@ -76,7 +76,7 @@ struct XSignTabConfig: Codable, Equatable {
 	}
 	
 	var hiddenTabs: [TabEnum] {
-		TabEnum.allCases.filter { !visible.contains($0.rawValue) }
+		TabEnum.allCases.filter { $0.isAvailableOnBar && !visible.contains($0.rawValue) }
 	}
 	
 	var defaultTabEnum: TabEnum {
