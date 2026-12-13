@@ -89,6 +89,11 @@
 			<string>UINewsstandBindingTypeMagazine</string>
 		</dict>
 	</dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -101,6 +106,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>ksign</string>
+				<string>xsignshare</string>
 			</array>
 		</dict>
 	</array>

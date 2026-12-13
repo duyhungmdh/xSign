@@ -62,7 +62,10 @@ struct FeatherApp: App {
 		if let last = _recentURLs[url], Date().timeIntervalSince(last) < 2 { return }
 		_recentURLs[url] = Date()
 		
-		if url.scheme == "ksign" {
+		if url.scheme == "xsignshare" {
+			// xSign v2.0.1: tệp do Share Extension chuyển sang
+			XSignImport.importFromShare(url)
+		} else if url.scheme == "ksign" {
 			if let fullPath = url.validatedScheme(after: "/source/") {
 				FR.handleSource(fullPath) { }
 			}

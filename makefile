@@ -4,6 +4,7 @@ PLATFORM := iphoneos
 SCHEMES := Ksign
 TMP := $(TMPDIR)/$(NAME)
 STAGE := $(TMP)/stage
+EXT = $(STAGE)/Payload/$(APPNAME).app/PlugIns/XSignShare.appex
 APP := $(TMP)/Build/Products/Release-$(PLATFORM)
 
 .PHONY: all clean $(SCHEMES)
@@ -43,12 +44,24 @@ $(SCHEMES): deps
 
 	mv "$(APP)/$(APPNAME).app" "$(STAGE)/Payload/$(APPNAME).app"
 
+	# xSign v2.0.1: biên dịch Share Extension và đặt vào PlugIns
+	mkdir -p "$(EXT)"
+	xcrun -sdk $(PLATFORM) swiftc \
+	    -target arm64-apple-ios16.0 \
+	    -swift-version 5 -O -parse-as-library \
+	    -module-name XSignShare -emit-executable \
+	    -Xlinker -e -Xlinker _NSExtensionMain \
+	    -o "$(EXT)/XSignShare" \
+	    ShareExtension/ShareViewController.swift
+	cp ShareExtension/Info.plist "$(EXT)/Info.plist"
+
 	chmod -R 0755 "$(STAGE)/Payload/$(APPNAME).app"
+	codesign --force --sign - --timestamp=none "$(EXT)"
 	codesign --force --sign - --timestamp=none "$(STAGE)/Payload/$(APPNAME).app"
 
 	cp deps/* "$(STAGE)/Payload/$(APPNAME).app/" || true
 
-	rm -rf "$(STAGE)/Payload/$(APPNAME).app/_CodeSignature"
+	rm -rf "$(STAGE)/Payload/$(APPNAME).app/_CodeSignature" "$(EXT)/_CodeSignature"
 	ln -sf "$(STAGE)/Payload" Payload
 	
 	mkdir -p packages

@@ -25,26 +25,73 @@ enum XSignImport {
 			if scoped { source.stopAccessingSecurityScopedResource() }
 			
 			DispatchQueue.main.async {
-				switch result {
-				case .success(let staged):
-					DownloadManager.shared.handlePachageFile(url: staged, dl: dl) { error in
-						try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
-						if let error {
-							XSignImport._showError(error, fileName: source.lastPathComponent)
-						} else {
-							XSignImport._removeInboxCopy(source)
-							// Báo rõ đã nhận, vì người dùng có thể đang ở tab khác
-							UIAlertController.showAlertWithOk(
-								title: "xSign",
-								message: "\(source.lastPathComponent)\n" + .localized("Imported into Apps › Downloaded Apps.")
-							)
-						}
-					}
-				case .failure(let error):
-					DownloadManager.shared.failImport(dl)
+				XSignImport._process(result, dl: dl, source: source)
+			}
+		}
+	}
+	
+	/// xSign v2.0.1: `xsignshare://import?port=&token=&name=` do Share Extension gọi.
+	static func importFromShare(_ url: URL) {
+		let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+		func value(_ key: String) -> String? { items.first { $0.name == key }?.value }
+		
+		guard
+			let port = value("port").flatMap({ UInt16($0) }),
+			let token = value("token").flatMap({ UUID(uuidString: $0) }),
+			let rawName = value("name"),
+			let remote = URL(string: "http://127.0.0.1:\(port)/\(token.uuidString)")
+		else {
+			return
+		}
+		
+		// Chỉ lấy tên tệp, không nhận đường dẫn
+		let name = (rawName as NSString).lastPathComponent
+		let source = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+		guard ["ipa", "tipa"].contains(source.pathExtension.lowercased()) else { return }
+		
+		let dl = DownloadManager.shared.startArchive(from: source, id: "FeatherManualDownload_\(UUID().uuidString)")
+		
+		URLSession.shared.downloadTask(with: remote) { temporary, response, error in
+			// Tệp tạm của URLSession bị xoá khi thoát closure, nên chép ngay tại đây
+			let result = Result<URL, Error> {
+				guard let temporary, (response as? HTTPURLResponse)?.statusCode == 200 else {
+					throw error ?? URLError(.badServerResponse)
+				}
+				let directory = FileManager.default.temporaryDirectory
+					.appendingPathComponent("xSignIncoming_\(UUID().uuidString)", isDirectory: true)
+				try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+				let destination = directory
+					.appendingPathComponent(source.deletingPathExtension().lastPathComponent)
+					.appendingPathExtension(source.pathExtension.lowercased())
+				try FileManager.default.moveItem(at: temporary, to: destination)
+				return destination
+			}
+			
+			DispatchQueue.main.async {
+				XSignImport._process(result, dl: dl, source: source)
+			}
+		}.resume()
+	}
+	
+	private static func _process(_ result: Result<URL, Error>, dl: Download, source: URL) {
+		switch result {
+		case .success(let staged):
+			DownloadManager.shared.handlePachageFile(url: staged, dl: dl) { error in
+				try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
+				if let error {
 					XSignImport._showError(error, fileName: source.lastPathComponent)
+				} else {
+					XSignImport._removeInboxCopy(source)
+					// Báo rõ đã nhận, vì người dùng có thể đang ở tab khác
+					UIAlertController.showAlertWithOk(
+						title: "xSign",
+						message: "\(source.lastPathComponent)\n" + .localized("Imported into Apps › Downloaded Apps.")
+					)
 				}
 			}
+		case .failure(let error):
+			DownloadManager.shared.failImport(dl)
+			_showError(error, fileName: source.lastPathComponent)
 		}
 	}
 	
