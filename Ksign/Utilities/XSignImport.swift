@@ -82,11 +82,6 @@ enum XSignImport {
 					XSignImport._showError(error, fileName: source.lastPathComponent)
 				} else {
 					XSignImport._removeInboxCopy(source)
-					// Báo rõ đã nhận, vì người dùng có thể đang ở tab khác
-					UIAlertController.showAlertWithOk(
-						title: "xSign",
-						message: "\(source.lastPathComponent)\n" + .localized("Imported into Apps › Downloaded Apps.")
-					)
 				}
 			}
 		case .failure(let error):

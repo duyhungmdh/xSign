@@ -1,23 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Imported into Apps › Downloaded Apps." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported into Apps › Downloaded Apps."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đã nhập vào Ứng dụng › Ứng dụng tải về."
-          }
-        }
-      }
-    },
     "Only .ipa and .tipa files can be imported.": {
       "extractionState": "manual",
       "localizations": {

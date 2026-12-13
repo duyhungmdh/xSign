@@ -21,12 +21,24 @@ final class XSignShareViewController: UIViewController {
 	private var _file: URL?
 	private var _started = false
 	private var _finished = false
+	private let _stack = UIStackView()
+	
+	// xSign v2.0.2: khung trong suốt, làm việc âm thầm
+	override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+		super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+		modalPresentationStyle = .overFullScreen
+	}
+	
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		modalPresentationStyle = .overFullScreen
+	}
 	
 	override func viewDidLoad() {
 		super.viewDidLoad()
-		view.backgroundColor = .systemBackground
+		view.backgroundColor = .clear
 		
-		_label.text = "xSign: đang nhận tệp…"
+		_label.text = "xSign: tệp đang được nhận, chờ thêm một chút…"
 		_label.numberOfLines = 0
 		_label.textAlignment = .center
 		
@@ -34,15 +46,26 @@ final class XSignShareViewController: UIViewController {
 		close.setTitle("Đóng", for: .normal)
 		close.addAction(UIAction { [weak self] _ in self?._finish() }, for: .touchUpInside)
 		
-		let stack = UIStackView(arrangedSubviews: [_label, close])
-		stack.axis = .vertical
-		stack.spacing = 20
-		stack.translatesAutoresizingMaskIntoConstraints = false
-		view.addSubview(stack)
+		_stack.addArrangedSubview(_label)
+		_stack.addArrangedSubview(close)
+		_stack.axis = .vertical
+		_stack.spacing = 20
+		_stack.isLayoutMarginsRelativeArrangement = true
+		_stack.directionalLayoutMargins = .init(top: 20, leading: 20, bottom: 20, trailing: 20)
+		_stack.backgroundColor = .secondarySystemBackground
+		_stack.layer.cornerRadius = 16
+		_stack.isHidden = true
+		_stack.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(_stack)
+		
+		// Chỉ hiện khi quá lâu, để còn nút thoát
+		DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+			self?._stack.isHidden = false
+		}
 		NSLayoutConstraint.activate([
-			stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-			stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-			stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
+			_stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+			_stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+			_stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
 		])
 	}
 	
@@ -197,7 +220,11 @@ final class XSignShareViewController: UIViewController {
 	}
 	
 	private func _show(_ message: String) {
-		DispatchQueue.main.async { self._label.text = message }
+		// Có lỗi thì phải hiện, không được im lặng
+		DispatchQueue.main.async {
+			self._label.text = message
+			self._stack.isHidden = false
+		}
 	}
 	
 	private func _finish() {
