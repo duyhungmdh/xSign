@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Only .ipa and .tipa files can be imported.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only .ipa and .tipa files can be imported."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ nhập được tệp .ipa và .tipa."
+          }
+        }
+      }
+    },
     "Điều chỉnh thanh điều hướng": {
       "extractionState": "manual",
       "localizations": {

@@ -141,7 +141,9 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 		let app = try await _directory()
 		
 		guard let appUrl = _fileManager.getPath(in: app, for: "app") else {
-			return
+			// xSign v1.9.9: trước đây báo "thành công" dù không có app nào vào Thư viện
+			try? _fileManager.removeItem(at: app)
+			throw ImportedFileHandlerError.payloadNotFound
 		}
 		
 		let bundle = Bundle(url: appUrl)

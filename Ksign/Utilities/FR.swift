@@ -32,7 +32,8 @@ enum FR {
 					completion(nil)
 				}
 			} catch {
-				try await handler.clean()
+				// xSign v1.9.9: dọn dẹp lỗi cũng không được làm mất thông báo lỗi
+				try? await handler.clean()
 				await MainActor.run {
 					completion(error)
 				}

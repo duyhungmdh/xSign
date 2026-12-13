@@ -63,6 +63,15 @@ class DownloadManager: NSObject, ObservableObject {
 	
     @Published var downloads: [Download] = []
 	
+	/// xSign v1.9.9: id các lượt nhập bị lỗi, để thanh tiến trình không báo "Hoàn tất"
+	var failedIDs = Set<String>()
+	
+	func failImport(_ download: Download) {
+		failedIDs.insert(download.id)
+		downloads.removeAll { $0.id == download.id }
+		_updateBackgroundAudioState()
+	}
+	
 	var manualDownloads: [Download] {
 		downloads.filter { isManualDownload($0.id) }
 	}
@@ -189,6 +198,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
 				}
 			}
 			DispatchQueue.main.async {
+				if err != nil, let dl = dl {
+					DownloadManager.shared.failedIDs.insert(dl.id)
+				}
 				if let dl = dl, let index = DownloadManager.shared.getDownloadIndex(by: dl.id) {
 					DownloadManager.shared.downloads.remove(at: index)
 				}

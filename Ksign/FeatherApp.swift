@@ -67,31 +67,15 @@ struct FeatherApp: App {
 				_ = DownloadManager.shared.startDownload(from: downloadURL, id: "FeatherManualDownload_\(UUID().uuidString)")
 			}
 		} else {
-			if url.pathExtension == "ipa" || url.pathExtension == "tipa" {
-				if FileManager.default.isFileFromFileProvider(at: url) {
-					guard url.startAccessingSecurityScopedResource() else { return }
-				}
-				
-				// xSign v1.9.0: đi cùng đường với nút "+" → Nhập từ Tệp.
-				// Tạo lượt tải trong DownloadManager để thanh tiến trình (tab Ứng dụng tải về)
-				// và việc ghi nhớ tên tệp gốc hoạt động với file mở từ Telegram, Zalo, WhatsApp…
-				let id = "FeatherManualDownload_\(UUID().uuidString)"
-				let dl = DownloadManager.shared.startArchive(from: url, id: id)
-				DownloadManager.shared.handlePachageFile(url: url, dl: dl) { err in
-					if err != nil {
-						UIAlertController.showAlertWithOk(
-							title: "Error",
-							message: .localized("Whoops!, something went wrong when extracting the file. \nMaybe try switching the extraction library in the settings?")
-						)
-					}
-				}
-				
-				return
+			// xSign v1.9.9: không phân biệt hoa thường, và không bao giờ bỏ qua im lặng
+			switch url.pathExtension.lowercased() {
+			case "ipa", "tipa":
+				XSignImport.importPackage(from: url)
+			case "ksign":
+				UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("xSign certificate file (.ksign) is now unsupported from v1.5.1, please refer to use .p12 and .mobileprovision instead."))
+			default:
+				UIAlertController.showAlertWithOk(title: .localized("Error"), message: "\(url.lastPathComponent)\n" + .localized("Only .ipa and .tipa files can be imported."))
 			}
-			
-            if url.pathExtension == "ksign" {
-                UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("xSign certificate file (.ksign) is now unsupported from v1.5.1, please refer to use .p12 and .mobileprovision instead."))
-            }
 		}
 	}
 	
@@ -179,7 +163,30 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         
         if let files = try? fileManager.contentsOfDirectory(atPath: tmpDirectory.path()) {
             for file in files {
-                try? fileManager.removeItem(atPath: tmpDirectory.appendingPathComponent(file).path())
+                let item = tmpDirectory.appendingPathComponent(file)
+                // xSign v1.9.9: iOS đặt tệp "Mở bằng" vào <bundle id>-Inbox TRƯỚC khi app
+                // khởi động xong, nên không được xoá ngay. Chỉ xoá tệp cũ hơn 1 ngày.
+                if file.hasSuffix("-Inbox") {
+                    _removeStaleFiles(in: item)
+                    continue
+                }
+                try? fileManager.removeItem(atPath: item.path())
+            }
+        }
+    }
+    
+    private func _removeStaleFiles(in directory: URL) {
+        let fileManager = FileManager.default
+        let limit = Date().addingTimeInterval(-24 * 60 * 60)
+        let items = (try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.addedToDirectoryDateKey]
+        )) ?? []
+        
+        for item in items {
+            let added = try? item.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+            if let added, added < limit {
+                try? fileManager.removeItem(at: item)
             }
         }
     }

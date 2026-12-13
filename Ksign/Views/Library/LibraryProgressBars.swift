@@ -74,6 +74,7 @@ final class ImportProgressModel: ObservableObject {
 	private var _activeNames: [String: String] = [:] // id lượt tải → tên tệp (để ghi nhớ tên gốc)
 	private var _hideWork: DispatchWorkItem?
 	private var _timer: AnyCancellable?
+	private var _failed = 0 // số tệp lỗi trong lô hiện tại
 	
 	private init() {
 		// `Download.progress` là thuộc tính lồng nhau nên không tự báo thay đổi
@@ -89,7 +90,11 @@ final class ImportProgressModel: ObservableObject {
 		// v7: tệp nào vừa biến mất khỏi danh sách đang chạy = đã nhập xong → nhớ tên tệp gốc
 		let activeIDs = Set(active.map { $0.id })
 		for (id, name) in _activeNames where !activeIDs.contains(id) {
-			ImportedFileNames.shared.downloadFinished(fileName: name)
+			if DownloadManager.shared.failedIDs.remove(id) != nil {
+				_failed += 1
+			} else {
+				ImportedFileNames.shared.downloadFinished(fileName: name)
+			}
 			_activeNames[id] = nil
 		}
 		for d in active { _activeNames[d.id] = d.fileName }
@@ -128,6 +133,18 @@ final class ImportProgressModel: ObservableObject {
 	}
 	
 	private func _finishBatch() {
+		let succeeded = total - _failed
+		_failed = 0
+		// Lỗi hết thì ẩn thanh, không báo "Hoàn tất"
+		guard succeeded > 0 else {
+			phase = .idle
+			total = 0
+			finished = 0
+			fraction = 0
+			_seen.removeAll()
+			return
+		}
+		total = succeeded
 		finished = total
 		fraction = 1
 		phase = .done
