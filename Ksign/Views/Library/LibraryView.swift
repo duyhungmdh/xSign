@@ -183,6 +183,8 @@ struct LibraryView: View {
 				}
 			}
             .environment(\.editMode, $_isEditMode)
+			// xSign v2.1.0: "Ký & Cài đặt" từ hộp thoại Cài nhanh
+			.modifier(XSignPendingSign(selection: $_selectedSigningAppPresenting))
 			// xSign v7: báo cho app biết đang ở tab Thư viện (để ẩn thanh tiến trình gốc ở đầu app)
 			.onAppear { XSignLibraryState.shared.isLibraryVisible = true }
 			.onDisappear { XSignLibraryState.shared.isLibraryVisible = false }

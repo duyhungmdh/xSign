@@ -36,7 +36,8 @@ final class XSignShareViewController: UIViewController {
 	
 	override func viewDidLoad() {
 		super.viewDidLoad()
-		view.backgroundColor = .clear
+		view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
+		_buildAnimation()
 		
 		_label.text = "xSign: tệp đang được nhận, chờ thêm một chút…"
 		_label.numberOfLines = 0
@@ -54,6 +55,7 @@ final class XSignShareViewController: UIViewController {
 		_stack.directionalLayoutMargins = .init(top: 20, leading: 20, bottom: 20, trailing: 20)
 		_stack.backgroundColor = .secondarySystemBackground
 		_stack.layer.cornerRadius = 16
+		_stack.overrideUserInterfaceStyle = .dark
 		_stack.isHidden = true
 		_stack.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(_stack)
@@ -67,6 +69,83 @@ final class XSignShareViewController: UIViewController {
 			_stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
 			_stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
 		])
+	}
+	
+	// xSign v2.1.0: biểu tượng xSign bật lên, vòng sóng lan ra, các biểu tượng nhỏ quay quanh
+	private func _buildAnimation() {
+		let stage = UIView()
+		stage.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(stage)
+		NSLayoutConstraint.activate([
+			stage.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+			stage.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+			stage.widthAnchor.constraint(equalToConstant: 240),
+			stage.heightAnchor.constraint(equalToConstant: 240)
+		])
+		
+		let gold = UIColor(red: 0.76, green: 0.66, blue: 0.48, alpha: 1)
+		let now = CACurrentMediaTime()
+		
+		for index in 0..<3 {
+			let ring = CAShapeLayer()
+			ring.frame = CGRect(x: 0, y: 0, width: 240, height: 240)
+			ring.path = UIBezierPath(ovalIn: CGRect(x: 50, y: 50, width: 140, height: 140)).cgPath
+			ring.fillColor = UIColor.clear.cgColor
+			ring.strokeColor = gold.cgColor
+			ring.lineWidth = 2
+			ring.opacity = 0
+			stage.layer.addSublayer(ring)
+			
+			let scale = CABasicAnimation(keyPath: "transform.scale")
+			scale.fromValue = 0.7
+			scale.toValue = 1.6
+			let fade = CABasicAnimation(keyPath: "opacity")
+			fade.fromValue = 0.7
+			fade.toValue = 0
+			let group = CAAnimationGroup()
+			group.animations = [scale, fade]
+			group.duration = 1.5
+			group.repeatCount = .infinity
+			group.beginTime = now + Double(index) * 0.5
+			ring.add(group, forKey: "wave")
+		}
+		
+		let orbit = UIView(frame: CGRect(x: 0, y: 0, width: 240, height: 240))
+		stage.addSubview(orbit)
+		let symbols = ["app.fill", "checkmark.seal.fill", "key.fill"]
+		for (index, symbol) in symbols.enumerated() {
+			let angle = CGFloat(index) / CGFloat(symbols.count) * 2 * .pi
+			let image = UIImageView(image: UIImage(systemName: symbol))
+			image.tintColor = gold
+			image.contentMode = .scaleAspectFit
+			image.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
+			image.center = CGPoint(x: 120 + 100 * cos(angle), y: 120 + 100 * sin(angle))
+			orbit.addSubview(image)
+		}
+		let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+		spin.toValue = 2 * Double.pi
+		spin.duration = 4
+		spin.repeatCount = .infinity
+		orbit.layer.add(spin, forKey: "spin")
+		
+		// Lấy biểu tượng của xSign: <app>/PlugIns/<appex> → <app>
+		let appURL = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+		let appIcon = UIImage(contentsOfFile: appURL.appendingPathComponent("AppIcon60x60@2x.png").path)
+		let icon = UIImageView(image: appIcon ?? UIImage(systemName: "signature"))
+		icon.tintColor = gold
+		icon.contentMode = .scaleAspectFit
+		icon.frame = CGRect(x: 70, y: 70, width: 100, height: 100)
+		icon.layer.cornerRadius = 22
+		icon.clipsToBounds = true
+		icon.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
+		stage.addSubview(icon)
+		UIView.animate(
+			withDuration: 0.6, delay: 0.1,
+			usingSpringWithDamping: 0.55, initialSpringVelocity: 0.8,
+			options: [],
+			animations: { icon.transform = .identity },
+			completion: nil
+		)
 	}
 	
 	override func viewDidAppear(_ animated: Bool) {
@@ -134,7 +213,8 @@ final class XSignShareViewController: UIViewController {
 			case .ready:
 				guard let port = listener.port?.rawValue else { return }
 				self._keepAlive()
-				DispatchQueue.main.async { self._openHost(port: port, name: name) }
+				// Chờ đủ để ảnh động kịp chạy
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { self._openHost(port: port, name: name) }
 			case .failed(let error):
 				self._show("Không mở được kết nối nội bộ.\n\(error.localizedDescription)")
 			default:

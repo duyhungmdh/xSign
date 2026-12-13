@@ -17,15 +17,12 @@ enum XSignImport {
 		// không cần quyền riêng (ví dụ tệp đã nằm trong Inbox), không phải là lỗi.
 		let scoped = source.startAccessingSecurityScopedResource()
 		
-		let id = "FeatherManualDownload_\(UUID().uuidString)"
-		let dl = DownloadManager.shared.startArchive(from: source, id: id)
-		
 		DispatchQueue.global(qos: .userInitiated).async {
 			let result = Result { try XSignImport._stage(source) }
 			if scoped { source.stopAccessingSecurityScopedResource() }
 			
 			DispatchQueue.main.async {
-				XSignImport._process(result, dl: dl, source: source)
+				XSignImport._process(result, source: source)
 			}
 		}
 	}
@@ -49,8 +46,6 @@ enum XSignImport {
 		let source = FileManager.default.temporaryDirectory.appendingPathComponent(name)
 		guard ["ipa", "tipa"].contains(source.pathExtension.lowercased()) else { return }
 		
-		let dl = DownloadManager.shared.startArchive(from: source, id: "FeatherManualDownload_\(UUID().uuidString)")
-		
 		URLSession.shared.downloadTask(with: remote) { temporary, response, error in
 			// Tệp tạm của URLSession bị xoá khi thoát closure, nên chép ngay tại đây
 			let result = Result<URL, Error> {
@@ -68,25 +63,19 @@ enum XSignImport {
 			}
 			
 			DispatchQueue.main.async {
-				XSignImport._process(result, dl: dl, source: source)
+				XSignImport._process(result, source: source)
 			}
 		}.resume()
 	}
 	
-	private static func _process(_ result: Result<URL, Error>, dl: Download, source: URL) {
+	private static func _process(_ result: Result<URL, Error>, source: URL) {
 		switch result {
 		case .success(let staged):
-			DownloadManager.shared.handlePachageFile(url: staged, dl: dl) { error in
-				try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
-				if let error {
-					XSignImport._showError(error, fileName: source.lastPathComponent)
-				} else {
-					XSignImport._removeInboxCopy(source)
-				}
-			}
+			_removeInboxCopy(source)
+			// xSign v2.1.0: hỏi trước, chưa đưa vào Thư viện
+			XSignQuickInstall.shared.offer(staged: staged, fileName: source.lastPathComponent)
 		case .failure(let error):
-			DownloadManager.shared.failImport(dl)
-			_showError(error, fileName: source.lastPathComponent)
+			showError(error, fileName: source.lastPathComponent)
 		}
 	}
 	
@@ -138,7 +127,7 @@ enum XSignImport {
 		try? FileManager.default.removeItem(at: file)
 	}
 	
-	private static func _showError(_ error: Error, fileName: String) {
+	static func showError(_ error: Error, fileName: String) {
 		let detail = (error as? ImportedFileHandlerError)?.description ?? error.localizedDescription
 		UIAlertController.showAlertWithOk(
 			title: .localized("Error"),
