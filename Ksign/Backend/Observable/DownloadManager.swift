@@ -63,7 +63,7 @@ class DownloadManager: NSObject, ObservableObject {
 	
     @Published var downloads: [Download] = []
 	
-	/// xSign v1.9.9: id các lượt nhập bị lỗi, để thanh tiến trình không báo "Hoàn tất"
+	/// xSign v2.0.0: id các lượt nhập bị lỗi, để thanh tiến trình không báo "Hoàn tất"
 	var failedIDs = Set<String>()
 	
 	func failImport(_ download: Download) {

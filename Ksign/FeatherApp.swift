@@ -20,7 +20,6 @@ struct FeatherApp: App {
 	@StateObject var logsManager = LogsManager.shared
 	@StateObject var libraryState = XSignLibraryState.shared
 	@AppStorage(AppLanguage.key) private var _appLanguage: String = AppLanguage.vi.rawValue
-	@Environment(\.scenePhase) private var _scenePhase
 	let storage = Storage.shared
 
 	var body: some Scene {
@@ -35,17 +34,13 @@ struct FeatherApp: App {
 				}
 				VariedTabbarView()
 					.environment(\.managedObjectContext, storage.context)
-					.onOpenURL(perform: _handleURL)
+					.onOpenURL(perform: FeatherApp.handleURL)
 					.transition(.move(edge: .top).combined(with: .opacity))
 			}
 			.environment(\.locale, Locale(identifier: _appLanguage))
 			.animation(.smooth, value: downloadManager.manualDownloads.description)
             .animation(.smooth, value: extractManager.extractItems.description)
 			.animation(.smooth, value: libraryState.isLibraryVisible)
-			.onChange(of: _scenePhase) { phase in
-				// v1.9.9: nhật ký chẩn đoán nhận tệp. Cho biết app có được đánh thức khi chia sẻ hay không
-				XSignImportLog.shared.log("VÒNG ĐỜI", "scenePhase → \(phase)")
-			}
 			.onReceive(accentColorManager.objectWillChange) { _ in
 				accentColorManager.updateGlobalTintColor()
 			}
@@ -59,10 +54,13 @@ struct FeatherApp: App {
 		}
 	}
 	
-	private func _handleURL(_ url: URL) {
-		let log = XSignImportLog.shared
-		// v1.9.9: ghi lại MỌI URL hệ thống đưa vào app (kể cả loại không hỗ trợ) để biết lỗi nằm ở đâu
-		log.log("MỞ URL", "onOpenURL được gọi\n" + log.describe(url: url))
+	/// Lần nhận gần nhất của mỗi URL
+	private static var _recentURLs: [URL: Date] = [:]
+	
+	static func handleURL(_ url: URL) {
+		// xSign v2.0.0: một URL có thể tới từ cả scene delegate lẫn `onOpenURL`
+		if let last = _recentURLs[url], Date().timeIntervalSince(last) < 2 { return }
+		_recentURLs[url] = Date()
 		
 		if url.scheme == "ksign" {
 			if let fullPath = url.validatedScheme(after: "/source/") {
@@ -76,79 +74,59 @@ struct FeatherApp: App {
 				_ = DownloadManager.shared.startDownload(from: downloadURL, id: "FeatherManualDownload_\(UUID().uuidString)")
 			}
 		} else {
-			// v1.9.9: không phân biệt hoa thường (Telegram / Zalo có thể đổi thành .IPA)
-			let ext = url.pathExtension.lowercased()
-			if ext == "ipa" || ext == "tipa" {
-				if log.isDuplicateOpen(url) {
-					log.log("MỞ URL", "Bỏ qua: cùng URL vừa được xử lý trong 2 giây (iOS gửi trùng)")
-					return
-				}
-				
-				// v1.9.9: bản cũ gặp tệp ngoài sandbox mà startAccessing… trả về false thì BỎ QUA IM LẶNG (return),
-				// nên trên iOS 26 người dùng thấy "không nhận file". Nay chỉ ghi nhận kết quả và vẫn thử nhập tiếp.
-				var didStartAccessing = false
-				if url.isFileURL {
-					didStartAccessing = url.startAccessingSecurityScopedResource()
-					log.log("MỞ URL", "startAccessingSecurityScopedResource = \(didStartAccessing)   isFileFromFileProvider = \(FileManager.default.isFileFromFileProvider(at: url))")
-					if !didStartAccessing {
-						log.log("MỞ URL", "Không có security-scope (bình thường nếu tệp đã nằm trong sandbox xSign). Vẫn thử nhập.")
-					}
-				}
-				
-				// xSign v1.9.0: đi cùng đường với nút "+" → Nhập từ Tệp.
-				// Tạo lượt tải trong DownloadManager để thanh tiến trình (tab Ứng dụng tải về)
-				// và việc ghi nhớ tên tệp gốc hoạt động với file mở từ Telegram, Zalo, WhatsApp…
-				let id = "FeatherManualDownload_\(UUID().uuidString)"
-				let dl = DownloadManager.shared.startArchive(from: url, id: id)
-				let accessed = didStartAccessing
-				DownloadManager.shared.handlePachageFile(url: url, dl: dl) { err in
-					if accessed {
-						url.stopAccessingSecurityScopedResource()
-					}
-					if let err {
-						log.log("MỞ URL", "KẾT QUẢ: LỖI \(err)")
-						UIAlertController.showAlertWithOk(
-							title: "Error",
-							message: .localized("Whoops!, something went wrong when extracting the file. \nMaybe try switching the extraction library in the settings?")
-						)
-					} else {
-						log.log("MỞ URL", "KẾT QUẢ: nhập thành công '\(url.lastPathComponent)'")
-						// bản sao hệ thống đặt trong Inbox của xSign không còn cần nữa → xóa cho nhẹ máy
-						if url.isFileURL, url.path.contains("Inbox"), !FileManager.default.isFileFromFileProvider(at: url) {
-							try? FileManager.default.removeItem(at: url)
-						}
-					}
-				}
-				
-				return
-			}
-			
-            if ext == "ksign" {
-                UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("xSign certificate file (.ksign) is now unsupported from v1.5.1, please refer to use .p12 and .mobileprovision instead."))
-				return
-            }
-			
-			// v1.9.9: trước đây tệp khác bị bỏ qua im lặng. Nay báo cho người dùng biết xSign đã nhận được tệp gì.
-			log.log("MỞ URL", "Bỏ qua: đuôi '\(url.pathExtension)' không phải ipa / tipa / ksign")
-			if url.isFileURL {
-				UIAlertController.showAlertWithOk(
-					title: .localized("Error"),
-					message: String.localized("Tệp không được hỗ trợ (chỉ nhận .ipa và .tipa)") + "\n" + url.lastPathComponent
-				)
+			// xSign v2.0.0: không phân biệt hoa thường, và không bao giờ bỏ qua im lặng
+			switch url.pathExtension.lowercased() {
+			case "ipa", "tipa":
+				XSignImport.importPackage(from: url)
+			case "ksign":
+				UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("xSign certificate file (.ksign) is now unsupported from v1.5.1, please refer to use .p12 and .mobileprovision instead."))
+			default:
+				UIAlertController.showAlertWithOk(title: .localized("Error"), message: "\(url.lastPathComponent)\n" + .localized("Only .ipa and .tipa files can be imported."))
 			}
 		}
 	}
 	
 }
 
+/// xSign v2.0.0: nhận tệp / đường dẫn bằng UIKit (giống LCSign), song song với `onOpenURL`.
+class XSignSceneDelegate: NSObject, UIWindowSceneDelegate {
+    // App đang tắt hẳn rồi được mở bằng tệp
+    func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) {
+        _open(connectionOptions.urlContexts)
+    }
+    
+    // App đang chạy
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        _open(URLContexts)
+    }
+    
+    private func _open(_ contexts: Set<UIOpenURLContext>) {
+        for context in contexts {
+            let url = context.url
+            DispatchQueue.main.async { FeatherApp.handleURL(url) }
+        }
+    }
+}
+
 class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = XSignSceneDelegate.self
+        return configuration
+    }
+    
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        
-        // xSign v1.9.9: ghi nhật ký khởi động TRƯỚC mọi việc khác (kể cả _clean) để thấy tmp / Inbox lúc mới mở
-        XSignImportLog.shared.logLaunch(launchOptions: launchOptions)
         
         // xSign v1.9.2: chốt mặc định "Bán cục bộ" trước khi có bất kỳ lượt cài nào
         ServerInstaller.ensureDefaultServerMethod()
@@ -223,38 +201,35 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     private func _clean() {
         let fileManager = FileManager.default
         let tmpDirectory = fileManager.temporaryDirectory
-        let log = XSignImportLog.shared
         
-        guard let files = try? fileManager.contentsOfDirectory(atPath: tmpDirectory.path()) else { return }
-        var removed: [String] = []
-        var kept: [String] = []
-        
-        for file in files {
-            let itemURL = tmpDirectory.appendingPathComponent(file)
-            
-            // xSign v1.9.9: KHÔNG xóa thư mục "<bundle>-Inbox". Đây là nơi iOS đặt bản sao của tệp được chia sẻ / "Mở bằng"
-            // (Telegram, Tệp…). Bản cũ xóa sạch tmp ngay lúc mở app nên khi app được mở nguội bởi việc chia sẻ,
-            // tệp đã mất trước khi onOpenURL kịp xử lý. Chỉ dọn các mục trong Inbox đã quá 1 ngày.
-            if file.contains("Inbox") {
-                kept.append(file)
-                if let inner = try? fileManager.contentsOfDirectory(atPath: itemURL.path) {
-                    for name in inner {
-                        let innerURL = itemURL.appendingPathComponent(name)
-                        let date = (try? innerURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                        if let date, Date().timeIntervalSince(date) > 86_400 {
-                            try? fileManager.removeItem(at: innerURL)
-                            removed.append("\(file)/\(name)")
-                        }
-                    }
+        if let files = try? fileManager.contentsOfDirectory(atPath: tmpDirectory.path()) {
+            for file in files {
+                let item = tmpDirectory.appendingPathComponent(file)
+                // xSign v2.0.0: iOS đặt tệp "Mở bằng" vào <bundle id>-Inbox TRƯỚC khi app
+                // khởi động xong, nên không được xoá ngay. Chỉ xoá tệp cũ hơn 1 ngày.
+                if file.hasSuffix("-Inbox") {
+                    _removeStaleFiles(in: item)
+                    continue
                 }
-                continue
+                try? fileManager.removeItem(atPath: item.path())
             }
-            
-            try? fileManager.removeItem(atPath: itemURL.path)
-            removed.append(file)
         }
+    }
+    
+    private func _removeStaleFiles(in directory: URL) {
+        let fileManager = FileManager.default
+        let limit = Date().addingTimeInterval(-24 * 60 * 60)
+        let items = (try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.addedToDirectoryDateKey]
+        )) ?? []
         
-        log.log("DỌN TMP", "giữ lại: \(kept.isEmpty ? "(không)" : kept.joined(separator: ", "))   |   đã xóa \(removed.count) mục")
+        for item in items {
+            let added = try? item.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+            if let added, added < limit {
+                try? fileManager.removeItem(at: item)
+            }
+        }
     }
     
     private func _copyServerCertificates() {

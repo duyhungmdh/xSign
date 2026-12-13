@@ -20,30 +20,20 @@ enum FR {
 	) {
 		Task.detached {
 			let handler = AppFileHandler(file: ipa, download: download)
-			let log = XSignImportLog.shared
-			let t0 = Date()
-			func stage(_ text: String) {
-				log.log("NHẬP", "\(text)   (+\(Int(Date().timeIntervalSince(t0) * 1000)) ms)")
-			}
-			log.log("NHẬP", "Bắt đầu nhập '\(ipa.lastPathComponent)' từ \(ipa.path)")
 			
 			do {
 				try await handler.copy()
-				stage("1/4 copy() xong")
 				try await handler.extract()
-				stage("2/4 extract() xong")
 				try await handler.move()
-				stage("3/4 move() xong")
 				try await handler.addToDatabase()
-				stage("4/4 addToDatabase() xong")
                 
                                 try? await handler.clean()
 				await MainActor.run {
 					completion(nil)
 				}
 			} catch {
-				log.log("NHẬP", "LỖI khi nhập: \(error)  |  \(error.localizedDescription)  |  \((error as NSError).domain) #\((error as NSError).code)")
-				try await handler.clean()
+				// xSign v2.0.0: dọn dẹp lỗi cũng không được làm mất thông báo lỗi
+				try? await handler.clean()
 				await MainActor.run {
 					completion(error)
 				}

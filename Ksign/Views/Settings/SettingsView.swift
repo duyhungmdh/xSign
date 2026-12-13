@@ -219,10 +219,6 @@ extension SettingsView {
             NavigationLink(destination: LogsView(manager: LogsManager.shared)) {
                 _row("Nhật ký", "Nhật ký hoạt động của app", icon: "apple.terminal")
             }
-            // v1.9.9: chẩn đoán việc nhận tệp từ Telegram / Tệp
-            NavigationLink(destination: ImportLogView()) {
-                _row("Nhật ký nhập tệp", "Chẩn đoán khi chia sẻ tệp vào xSign", icon: "stethoscope")
-            }
             NavigationLink(destination: ArchiveView()) {
                 _row("Lưu trữ & Giải nén", "Tùy chọn nén và giải nén", icon: "archivebox")
             }

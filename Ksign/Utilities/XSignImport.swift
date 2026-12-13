@@ -1,6 +1,6 @@
 //
 //  XSignImport.swift
-//  xSign v1.9.9
+//  xSign v2.0.0
 //
 //  Nhận tệp .ipa / .tipa do app khác gửi sang (Telegram, Zalo, Tệp…).
 //  Tệp có thể nằm ngoài vùng của xSign, nên phải xin quyền đọc rồi chép
@@ -30,14 +30,19 @@ enum XSignImport {
 					DownloadManager.shared.handlePachageFile(url: staged, dl: dl) { error in
 						try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
 						if let error {
-							_showError(error, fileName: source.lastPathComponent)
+							XSignImport._showError(error, fileName: source.lastPathComponent)
 						} else {
-							_removeInboxCopy(source)
+							XSignImport._removeInboxCopy(source)
+							// Báo rõ đã nhận, vì người dùng có thể đang ở tab khác
+							UIAlertController.showAlertWithOk(
+								title: "xSign",
+								message: "\(source.lastPathComponent)\n" + .localized("Imported into Apps › Downloaded Apps.")
+							)
 						}
 					}
 				case .failure(let error):
 					DownloadManager.shared.failImport(dl)
-					_showError(error, fileName: source.lastPathComponent)
+					XSignImport._showError(error, fileName: source.lastPathComponent)
 				}
 			}
 		}
