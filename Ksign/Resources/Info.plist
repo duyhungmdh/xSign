@@ -9,19 +9,6 @@
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
-			<key>CFBundleTypeName</key>
-			<string>All Files</string>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>LSHandlerRank</key>
-			<string>Alternate</string>
-			<key>LSItemContentTypes</key>
-			<array>
-				<string>com.apple.itunes.ipa</string>
-				<string>public.item</string>
-			</array>
-		</dict>
-		<dict>
 			<key>CFBundleTypeIconFile</key>
 			<string>ksign_extension</string>
 			<key>CFBundleTypeName</key>
@@ -33,6 +20,9 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>nya.asami.ipa</string>
+				<!-- v1.9.9: UTI chính thức của Apple cho .ipa. Trên iOS 26 tệp .ipa mang UTI này (không còn quy về nya.asami.ipa)
+				     nên nếu chỉ khai báo nya.asami.ipa thì xSign không khớp loại tệp, không hiện trong "Chia sẻ" / "Mở bằng". -->
+				<string>com.apple.itunes.ipa</string>
 			</array>
 		</dict>
 		<dict>
@@ -47,6 +37,21 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>nya.asami.tipa</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Any file (xSign only imports .ipa / .tipa)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<!-- v1.9.9: lưới an toàn. Telegram / ứng dụng khác có thể gán UTI chung (public.data, zip…) cho tệp .ipa.
+				     Rank Alternate nên không chiếm quyền mở mặc định. Gỡ khối này nếu thấy xSign hiện thừa trong menu chia sẻ. -->
+				<string>public.data</string>
+				<string>public.zip-archive</string>
 			</array>
 		</dict>
 		<dict>

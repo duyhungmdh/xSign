@@ -1,19 +1,206 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Only .ipa and .tipa files can be imported.": {
+    "Nhật ký nhập tệp": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only .ipa and .tipa files can be imported."
+            "value": "Import log"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chỉ nhập được tệp .ipa và .tipa."
+            "value": "Nhật ký nhập tệp"
+          }
+        }
+      }
+    },
+    "Chẩn đoán khi chia sẻ tệp vào xSign": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnose sharing files into xSign"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chẩn đoán khi chia sẻ tệp vào xSign"
+          }
+        }
+      }
+    },
+    "Chưa có nhật ký": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No log yet"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có nhật ký"
+          }
+        }
+      }
+    },
+    "Chia sẻ nhật ký": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share log"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chia sẻ nhật ký"
+          }
+        }
+      }
+    },
+    "Sao chép tất cả": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy all"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép tất cả"
+          }
+        }
+      }
+    },
+    "Kiểm tra cấu hình ngay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check configuration now"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra cấu hình ngay"
+          }
+        }
+      }
+    },
+    "Xóa nhật ký": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear log"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa nhật ký"
+          }
+        }
+      }
+    },
+    "Toàn bộ nhật ký nhập tệp sẽ bị xóa.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The whole import log will be deleted."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toàn bộ nhật ký nhập tệp sẽ bị xóa."
+          }
+        }
+      }
+    },
+    "Cách dùng": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How to use"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cách dùng"
+          }
+        }
+      }
+    },
+    "1. Bấm ··· → Xóa nhật ký.\n2. Thoát hẳn xSign, rồi chia sẻ một tệp .ipa từ Telegram hoặc Tệp sang xSign.\n3. Quay lại đây, bấm ··· → Chia sẻ nhật ký và gửi cho người hỗ trợ.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Tap ··· → Clear log.\n2. Fully quit xSign, then share an .ipa file from Telegram or Files to xSign.\n3. Come back here, tap ··· → Share log and send it to support."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Bấm ··· → Xóa nhật ký.\n2. Thoát hẳn xSign, rồi chia sẻ một tệp .ipa từ Telegram hoặc Tệp sang xSign.\n3. Quay lại đây, bấm ··· → Chia sẻ nhật ký và gửi cho người hỗ trợ."
+          }
+        }
+      }
+    },
+    "Xóa": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa"
+          }
+        }
+      }
+    },
+    "Tệp không được hỗ trợ (chỉ nhận .ipa và .tipa)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported file (only .ipa and .tipa are accepted)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp không được hỗ trợ (chỉ nhận .ipa và .tipa)"
           }
         }
       }
