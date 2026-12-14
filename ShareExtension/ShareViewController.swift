@@ -8,6 +8,7 @@
 //
 
 import UIKit
+import AVFoundation
 import Network
 import UniformTypeIdentifiers
 
@@ -22,6 +23,9 @@ final class XSignShareViewController: UIViewController {
 	private var _started = false
 	private var _finished = false
 	private let _stack = UIStackView()
+	private let _player = AVQueuePlayer()
+	private var _looper: AVPlayerLooper?
+	private var _shownAt: CFTimeInterval = 0
 	
 	// xSign v2.0.2: khung trong suốt, làm việc âm thầm
 	override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
@@ -36,7 +40,7 @@ final class XSignShareViewController: UIViewController {
 	
 	override func viewDidLoad() {
 		super.viewDidLoad()
-		view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
+		view.backgroundColor = .black
 		_buildAnimation()
 		
 		_label.text = "xSign: tệp đang được nhận, chờ thêm một chút…"
@@ -71,87 +75,39 @@ final class XSignShareViewController: UIViewController {
 		])
 	}
 	
-	// xSign v2.1.0: biểu tượng xSign bật lên, vòng sóng lan ra, các biểu tượng nhỏ quay quanh
+	// xSign v2.2.0: phát video ngắn (2,2 giây, lặp lại nếu chuyển tệp lâu hơn)
 	private func _buildAnimation() {
-		let stage = UIView()
+		guard let url = Bundle.main.url(forResource: "xsign-intro", withExtension: "mp4") else { return }
+		
+		_player.isMuted = true
+		_player.preventsDisplaySleepDuringVideoPlayback = false
+		_looper = AVPlayerLooper(player: _player, templateItem: AVPlayerItem(url: url))
+		
+		let stage = PlayerView()
+		stage.playerLayer.player = _player
+		stage.playerLayer.videoGravity = .resizeAspect
 		stage.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(stage)
+		
+		// Ô vuông theo bề ngang khung, tối đa 420; nền đen nên liền với video
+		let width = stage.widthAnchor.constraint(equalTo: view.widthAnchor)
+		width.priority = .defaultHigh
 		NSLayoutConstraint.activate([
 			stage.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 			stage.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-			stage.widthAnchor.constraint(equalToConstant: 240),
-			stage.heightAnchor.constraint(equalToConstant: 240)
+			stage.heightAnchor.constraint(equalTo: stage.widthAnchor),
+			stage.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+			stage.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor),
+			width
 		])
-		
-		let gold = UIColor(red: 0.76, green: 0.66, blue: 0.48, alpha: 1)
-		let now = CACurrentMediaTime()
-		
-		for index in 0..<3 {
-			let ring = CAShapeLayer()
-			ring.frame = CGRect(x: 0, y: 0, width: 240, height: 240)
-			ring.path = UIBezierPath(ovalIn: CGRect(x: 50, y: 50, width: 140, height: 140)).cgPath
-			ring.fillColor = UIColor.clear.cgColor
-			ring.strokeColor = gold.cgColor
-			ring.lineWidth = 2
-			ring.opacity = 0
-			stage.layer.addSublayer(ring)
-			
-			let scale = CABasicAnimation(keyPath: "transform.scale")
-			scale.fromValue = 0.7
-			scale.toValue = 1.6
-			let fade = CABasicAnimation(keyPath: "opacity")
-			fade.fromValue = 0.7
-			fade.toValue = 0
-			let group = CAAnimationGroup()
-			group.animations = [scale, fade]
-			group.duration = 1.5
-			group.repeatCount = .infinity
-			group.beginTime = now + Double(index) * 0.5
-			ring.add(group, forKey: "wave")
-		}
-		
-		let orbit = UIView(frame: CGRect(x: 0, y: 0, width: 240, height: 240))
-		stage.addSubview(orbit)
-		let symbols = ["app.fill", "checkmark.seal.fill", "key.fill"]
-		for (index, symbol) in symbols.enumerated() {
-			let angle = CGFloat(index) / CGFloat(symbols.count) * 2 * .pi
-			let image = UIImageView(image: UIImage(systemName: symbol))
-			image.tintColor = gold
-			image.contentMode = .scaleAspectFit
-			image.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
-			image.center = CGPoint(x: 120 + 100 * cos(angle), y: 120 + 100 * sin(angle))
-			orbit.addSubview(image)
-		}
-		let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-		spin.toValue = 2 * Double.pi
-		spin.duration = 4
-		spin.repeatCount = .infinity
-		orbit.layer.add(spin, forKey: "spin")
-		
-		// Lấy biểu tượng của xSign: <app>/PlugIns/<appex> → <app>
-		let appURL = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-		let appIcon = UIImage(contentsOfFile: appURL.appendingPathComponent("AppIcon60x60@2x.png").path)
-		let icon = UIImageView(image: appIcon ?? UIImage(systemName: "signature"))
-		icon.tintColor = gold
-		icon.contentMode = .scaleAspectFit
-		icon.frame = CGRect(x: 70, y: 70, width: 100, height: 100)
-		icon.layer.cornerRadius = 22
-		icon.clipsToBounds = true
-		icon.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
-		stage.addSubview(icon)
-		UIView.animate(
-			withDuration: 0.6, delay: 0.1,
-			usingSpringWithDamping: 0.55, initialSpringVelocity: 0.8,
-			options: [],
-			animations: { icon.transform = .identity },
-			completion: nil
-		)
 	}
 	
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
 		guard !_started else { return }
 		_started = true
+		_shownAt = CACurrentMediaTime()
+		_player.play()
 		_load()
 	}
 	
@@ -213,8 +169,11 @@ final class XSignShareViewController: UIViewController {
 			case .ready:
 				guard let port = listener.port?.rawValue else { return }
 				self._keepAlive()
-				// Chờ đủ để ảnh động kịp chạy
-				DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { self._openHost(port: port, name: name) }
+				// Chờ video chạy hết một lượt rồi mới mở xSign
+				DispatchQueue.main.async {
+					let wait = max(0, 2.2 - (CACurrentMediaTime() - self._shownAt))
+					DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self._openHost(port: port, name: name) }
+				}
 			case .failed(let error):
 				self._show("Không mở được kết nối nội bộ.\n\(error.localizedDescription)")
 			default:
@@ -315,4 +274,9 @@ final class XSignShareViewController: UIViewController {
 		_done.signal()
 		extensionContext?.completeRequest(returningItems: nil)
 	}
+}
+
+private final class PlayerView: UIView {
+	override class var layerClass: AnyClass { AVPlayerLayer.self }
+	var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }

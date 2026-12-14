@@ -22,8 +22,5 @@ struct TabbarView: View {
 					.tag(tab)
 			}
 		}
-		.onReceive(XSignQuickInstall.shared.$pendingSign) { app in
-			if app != nil { selectedTab = .library }
-		}
 	}
 }

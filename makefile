@@ -54,6 +54,7 @@ $(SCHEMES): deps
 	    -o "$(EXT)/XSignShare" \
 	    ShareExtension/ShareViewController.swift
 	cp ShareExtension/Info.plist "$(EXT)/Info.plist"
+	cp ShareExtension/xsign-intro.mp4 "$(EXT)/xsign-intro.mp4"
 
 	chmod -R 0755 "$(STAGE)/Payload/$(APPNAME).app"
 	codesign --force --sign - --timestamp=none "$(EXT)"

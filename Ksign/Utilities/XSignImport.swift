@@ -72,8 +72,14 @@ enum XSignImport {
 		switch result {
 		case .success(let staged):
 			_removeInboxCopy(source)
-			// xSign v2.1.0: hỏi trước, chưa đưa vào Thư viện
-			XSignQuickInstall.shared.offer(staged: staged, fileName: source.lastPathComponent)
+			// xSign v2.2.0: nhập thẳng vào Ứng dụng, không hỏi, không báo
+			let dl = DownloadManager.shared.startArchive(from: staged, id: "FeatherManualDownload_\(UUID().uuidString)")
+			DownloadManager.shared.handlePachageFile(url: staged, dl: dl) { error in
+				try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
+				if let error {
+					XSignImport.showError(error, fileName: source.lastPathComponent)
+				}
+			}
 		case .failure(let error):
 			showError(error, fileName: source.lastPathComponent)
 		}

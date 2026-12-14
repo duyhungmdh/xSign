@@ -2,540 +2,599 @@
 //  StorageCleanupView.swift
 //  xSign (personal customization)
 //
-//  Dung lượng & Dọn dẹp (bố cục theo mẫu Zsign):
-//  Tổng quan -> Chi tiết -> Dọn dẹp theo từng loại.
+//  Dung lượng & Dọn dẹp.
+//  v2.2.0: tổng dung lượng + thanh màu, phân bố vị trí, mục dọn dẹp mở rộng để chọn
+//  từng tệp, cảnh báo dữ liệu quan trọng, nút dọn các mục đã chọn.
 //
-//  Bản sửa so với v1.9.0:
-//  1. Bấm "Dọn ngay" KHÔNG còn thoát / mở lại app (trước đây gọi ResetView.resetAlert
-//     -> UIApplication.suspendAndReopen() -> exit(0)).
-//  2. "Tệp khác" không còn tính / xoá nhầm cả thư mục App (Unsigned, Signed, Archives, Server...).
-//     Tổng "Đã dùng" không còn bị cộng đôi.
-//  3. Dọn "App chưa ký" / "App đã ký" xoá luôn bản ghi Core Data -> không còn app "ma" trong Thư viện.
-//  4. Đo dung lượng và xoá file chạy ở luồng nền (song song khi đo), giao diện không bị đơ.
-//  5. Chặn dọn khi đang tải / giải nén; tạo lại thư mục App/* sau khi dọn.
-//  6. Dùng cảnh báo SwiftUI thay cho UIAlertController(topViewController()!), có thông báo kết quả.
+//  An toàn: cơ sở dữ liệu, tuỳ chọn, pairingFile và chứng chỉ máy chủ chỉ được đo,
+//  không bao giờ xoá. Đang tải / giải nén thì không cho dọn.
 //
 
 import SwiftUI
 import CoreData
-import NimbleViews
 import Nuke
 
-// MARK: - Cleanup kind
-private enum CleanupKind: String, CaseIterable, Identifiable {
-	case unsigned, signed, other, temp, network, archives, all
-
+// MARK: - Model
+private enum StorageCategory: String, CaseIterable, Identifiable {
+	case cache, input, unsigned, signed, archives, project, certificates, system
+	
 	var id: String { rawValue }
-
-	/// Màu riêng của từng loại (hiện ở chấm màu và ở số dung lượng khi chọn).
+	
+	var title: String {
+		switch self {
+		case .cache: return "Bộ nhớ đệm & tệp tạm"
+		case .input: return "Tệp nhập & tải về"
+		case .unsigned: return "App đã nhập"
+		case .signed: return "App đã ký"
+		case .archives: return "IPA đã đóng gói"
+		case .project: return "Tệp trong Dự án"
+		case .certificates: return "Chứng chỉ ký"
+		case .system: return "Dữ liệu hệ thống"
+		}
+	}
+	
+	var detail: String {
+		switch self {
+		case .cache: return "Tệp tạm, ảnh và dữ liệu đệm. Xoá an toàn."
+		case .input: return "IPA gốc trong Downloads và Inbox"
+		case .unsigned: return "App trong mục Ứng dụng tải về"
+		case .signed: return "App đã ký trong Thư viện"
+		case .archives: return "Tệp IPA đã xuất / chia sẻ"
+		case .project: return "Tệp, thư mục và tweak bạn lưu trong app"
+		case .certificates: return "Tệp P12 và provisioning profile"
+		case .system: return "Cơ sở dữ liệu, tuỳ chọn, tệp ghép đôi. Không xoá được."
+		}
+	}
+	
+	var icon: String {
+		switch self {
+		case .cache: return "bolt.horizontal.circle"
+		case .input: return "square.and.arrow.down"
+		case .unsigned: return "app.dashed"
+		case .signed: return "checkmark.seal"
+		case .archives: return "archivebox"
+		case .project: return "folder"
+		case .certificates: return "signature"
+		case .system: return "lock.shield"
+		}
+	}
+	
 	var color: Color {
 		switch self {
+		case .cache: return .blue
+		case .input: return .purple
 		case .unsigned: return .green
-		case .signed: return .yellow
-		case .other: return .blue
-		case .temp: return .red
-		case .network: return .purple
+		case .signed: return .teal
 		case .archives: return .brown
-		case .all: return .orange
+		case .project: return .orange
+		case .certificates: return .yellow
+		case .system: return .gray
 		}
 	}
-
-	var title: LocalizedStringKey {
+	
+	var badge: (text: String, color: Color)? {
 		switch self {
-		case .unsigned: return "App chưa ký"
-		case .signed: return "App đã ký"
-		case .other: return "Tệp khác"
-		case .temp: return "Tệp tạm"
-		case .network: return "Bộ nhớ đệm mạng"
-		case .archives: return "Archives"
-		case .all: return "Toàn bộ danh sách"
+		case .input, .unsigned, .signed, .archives, .project: return ("Quan trọng", .orange)
+		case .certificates: return ("Rủi ro cao", .red)
+		case .cache, .system: return nil
 		}
 	}
-
-	var actionTitle: LocalizedStringKey {
+	
+	var warning: String? {
 		switch self {
-		case .unsigned: return "Xoá mọi app đã nhập"
-		case .signed: return "Xoá mọi app đã ký"
-		case .other: return "Xoá tệp khác"
-		case .temp: return "Xoá tệp tạm"
-		case .network: return "Xoá bộ nhớ đệm mạng"
-		case .archives: return "Xoá thư mục Archives"
-		case .all: return "Xoá toàn bộ danh sách"
-		}
-	}
-
-	var alertTitle: String {
-		switch self {
-		case .unsigned: return .localized("Xoá mọi app đã nhập")
-		case .signed: return .localized("Xoá mọi app đã ký")
-		case .other: return .localized("Xoá tệp khác")
-		case .temp: return .localized("Xoá tệp tạm")
-		case .network: return .localized("Xoá bộ nhớ đệm mạng")
-		case .archives: return .localized("Xoá thư mục Archives")
-		case .all: return .localized("Xoá toàn bộ danh sách")
-		}
-	}
-
-	/// Ghi chú thêm trong hộp thoại xác nhận.
-	var note: String? {
-		switch self {
-		case .unsigned: return "Gồm cả danh sách app đã nhập trong Thư viện."
-		case .signed: return "Gồm cả danh sách app đã ký trong Thư viện."
-		case .other: return "Gồm thư mục Downloads, Tweaks và các tệp lẻ. Không đụng tới app, chứng chỉ, pairingFile và chứng chỉ máy chủ."
-		case .network: return "Chỉ xoá ảnh và dữ liệu đệm đã tải về."
-		case .all: return "Chứng chỉ và cài đặt được giữ nguyên."
-		default: return nil
+		case .input: return "Tệp gốc sẽ bị xoá; tệp chưa nhập sẽ không lấy lại được."
+		case .unsigned: return "App đã nhập sẽ biến mất khỏi Thư viện."
+		case .signed: return "App đã ký sẽ biến mất khỏi Thư viện (app đã cài trên máy không bị ảnh hưởng)."
+		case .archives: return "Các tệp IPA đã đóng gói sẽ bị xoá."
+		case .project: return "Tệp trong tab Dự án sẽ bị xoá vĩnh viễn."
+		case .certificates: return "Mất chứng chỉ thì không ký được cho tới khi nhập lại."
+		case .cache, .system: return nil
 		}
 	}
 }
 
-// MARK: - Alert content
-private enum CleanupAlert {
-	case confirm(CleanupKind)
-	case info(title: String, message: String)
+private struct StorageItem: Identifiable {
+	let url: URL
+	let name: String
+	let size: Int64
+	var id: String { url.path }
+}
+
+private struct StorageReport {
+	var items: [StorageCategory: [StorageItem]] = [:]
+	var documents: Int64 = 0
+	var library: Int64 = 0
+	var temporary: Int64 = 0
+	
+	func size(_ category: StorageCategory) -> Int64 {
+		(items[category] ?? []).reduce(0) { $0 + $1.size }
+	}
+	
+	var total: Int64 { documents + library + temporary }
 }
 
 // MARK: - View
 struct StorageCleanupView: View {
-	@State private var _sizes: [CleanupKind: Int64] = [:]
-	@State private var _totalCapacity: Int64 = 0
-	@State private var _freeCapacity: Int64 = 0
-	@State private var _kind: CleanupKind = .unsigned
+	@State private var _report = StorageReport()
+	@State private var _selected: Set<String> = []
+	@State private var _expanded: Set<StorageCategory> = []
 	@State private var _isLoading = true
 	@State private var _isCleaning = false
-
-	// Giữ nội dung cảnh báo lại sau khi đóng để chữ không bị trống trong lúc hiệu ứng tắt.
-	@State private var _showAlert = false
-	@State private var _alertContent: CleanupAlert = .info(title: "", message: "")
-
-	/// Kích thước của một loại. Riêng "Toàn bộ danh sách" là tổng các loại còn lại.
-	private func _size(_ kind: CleanupKind) -> Int64 {
-		if kind == .all {
-			return CleanupKind.allCases
-				.filter { $0 != .all }
-				.reduce(0) { $0 + (_sizes[$1] ?? 0) }
-		}
-		return _sizes[kind] ?? 0
+	@State private var _confirm = false
+	@State private var _message: String?
+	
+	private var _categories: [StorageCategory] {
+		StorageCategory.allCases
+			.filter { _report.size($0) > 0 }
+			.sorted { _report.size($0) > _report.size($1) }
 	}
-
-	private var _appUsed: Int64 { _size(.all) }
-
-	/// Đang tải IPA hoặc giải nén -> thư mục app và tệp tạm đang được dùng.
-	private var _hasActiveJobs: Bool {
-		!DownloadManager.shared.downloads.isEmpty || !ExtractManager.shared.extractItems.isEmpty
+	
+	private var _selectedSize: Int64 {
+		_report.items.values.joined()
+			.filter { _selected.contains($0.id) }
+			.reduce(0) { $0 + $1.size }
 	}
-
+	
+	private var _warnings: [String] {
+		_categories
+			.filter { category in (_report.items[category] ?? []).contains { _selected.contains($0.id) } }
+			.compactMap { $0.warning }
+	}
+	
 	var body: some View {
-		NBList(.localized("Dung lượng & Dọn dẹp")) {
-			_overviewSection()
-			_detailSection()
-			_cleanupSection()
+		ScrollView {
+			VStack(spacing: 14) {
+				_summaryCard
+				_locationCard
+				_categoryCard
+				_warningCard
+			}
+			.padding(16)
 		}
+		.background(Color(.systemGroupedBackground).ignoresSafeArea())
+		.navigationTitle("Dung lượng")
+		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			ToolbarItem(placement: .topBarTrailing) {
+				Button { _reload() } label: { Image(systemName: "arrow.clockwise") }
+					.disabled(_isLoading || _isCleaning)
+			}
+		}
+		.safeAreaInset(edge: .bottom) { _cleanButton }
 		.onAppear { _reload() }
-		.alert(_alertTitle, isPresented: $_showAlert) {
-			_alertActions()
+		.alert("Dọn mục đã chọn?", isPresented: $_confirm) {
+			Button("Dọn ngay", role: .destructive) { _clean() }
+			Button("Huỷ", role: .cancel) { }
 		} message: {
-			Text(verbatim: _alertMessage)
+			Text(verbatim: "Sẽ giải phóng khoảng \(_format(_selectedSize)). Không thể hoàn tác.")
+		}
+		.alert("Thông báo", isPresented: Binding(get: { _message != nil }, set: { if !$0 { _message = nil } })) {
+			Button("OK", role: .cancel) { }
+		} message: {
+			Text(verbatim: _message ?? "")
 		}
 	}
 }
 
-// MARK: - Sections
+// MARK: - Cards
 extension StorageCleanupView {
-	@ViewBuilder
-	private func _overviewSection() -> some View {
-		Section {
-			VStack(spacing: 10) {
-				ProgressView(value: _totalCapacity > 0 ? min(Double(_appUsed) / Double(_totalCapacity), 1) : 0)
-					.tint(Color.accentColor)
-				HStack {
-					_stat("Đã dùng", _format(_appUsed), .primary)
-					Spacer()
-					_stat("Total", _format(_totalCapacity), .primary)
-					Spacer()
-					_stat("Còn trống", _format(_freeCapacity), .green)
-				}
-			}
-			.padding(.vertical, 4)
-		} header: {
-			Text("Tổng quan dung lượng")
-		} footer: {
-			Text("Tổng dung lượng dữ liệu xSign đang dùng (không tính chứng chỉ).")
-		}
+	private func _card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+		VStack(alignment: .leading, spacing: 12, content: content)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.padding(18)
+			.background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 	}
-
-	@ViewBuilder
-	private func _stat(_ title: LocalizedStringKey, _ value: String, _ color: Color) -> some View {
-		VStack(spacing: 2) {
-			Text(title).font(.footnote).foregroundStyle(.secondary)
-			Text(verbatim: value).font(.headline).foregroundStyle(color)
-		}
-	}
-
-	@ViewBuilder
-	private func _detailSection() -> some View {
-		Section {
-			_detailRow(.unsigned)
-			_detailRow(.signed)
-			_detailRow(.other)
-			_detailRow(.temp)
-			_detailRow(.network)
-			_detailRow(.archives)
-			HStack {
-				Text("Tổng đã dùng").fontWeight(.semibold)
+	
+	private var _summaryCard: some View {
+		_card {
+			HStack(alignment: .firstTextBaseline) {
+				Text("Dung lượng xSign").font(.headline)
 				Spacer()
-				if _isLoading { ProgressView() } else { Text(verbatim: _format(_appUsed)).fontWeight(.semibold) }
-			}
-		} header: {
-			Text("Chi tiết dung lượng")
-		}
-	}
-
-	@ViewBuilder
-	private func _detailRow(_ kind: CleanupKind) -> some View {
-		HStack(spacing: 8) {
-			Circle().fill(kind.color).frame(width: 9, height: 9)
-			Text(kind.title)
-			Spacer()
-			Text(verbatim: _format(_size(kind))).foregroundStyle(.secondary)
-		}
-	}
-
-	@ViewBuilder
-	private func _cleanupSection() -> some View {
-		let hasData = _size(_kind) > 0
-
-		Section {
-			Picker(selection: $_kind) {
-				ForEach(CleanupKind.allCases) { kind in
-					Text(kind.title).tag(kind)
+				if _isLoading {
+					ProgressView()
+				} else {
+					Text(verbatim: _format(_report.total)).font(.title2.bold())
 				}
-			} label: {
-				Label("Kiểu dọn dẹp", systemImage: "trash")
 			}
-			.disabled(_isCleaning)
-
-			VStack(alignment: .leading, spacing: 6) {
-				Text(_kind.actionTitle)
-				Text(verbatim: _format(_size(_kind)))
-					.font(.title2.weight(.semibold))
-					.foregroundStyle(_kind.color)
+			Text("Gồm tệp, bộ nhớ đệm và dữ liệu tạm của ứng dụng này")
+				.font(.footnote).foregroundStyle(.secondary)
+			_colorBar
+			HStack(alignment: .bottom) {
+				VStack(alignment: .leading, spacing: 2) {
+					Text("Đã chọn để giải phóng").font(.footnote).foregroundStyle(.secondary)
+					Text(verbatim: _format(_selectedSize)).font(.title3.bold())
+				}
+				Spacer()
+				Text("Mặc định chỉ chọn bộ nhớ đệm an toàn")
+					.font(.caption).foregroundStyle(.secondary)
+					.multilineTextAlignment(.trailing)
 			}
-
-			// Nút luôn nằm giữa ô; chỉ đỏ khi có dữ liệu để xoá.
-			Button {
-				_alertContent = .confirm(_kind)
-				_showAlert = true
-			} label: {
-				HStack(spacing: 8) {
-					if _isCleaning {
-						ProgressView().tint(.white)
-						Text("Đang dọn…")
-					} else {
-						Image(systemName: "trash")
-						Text("Dọn ngay")
+		}
+	}
+	
+	private var _colorBar: some View {
+		GeometryReader { geometry in
+			HStack(spacing: 2) {
+				ForEach(_categories) { category in
+					Capsule()
+						.fill(category.color)
+						.frame(width: max(3, geometry.size.width * _fraction(_report.size(category)) - 2))
+				}
+			}
+			.frame(width: geometry.size.width, alignment: .leading)
+			.clipped()
+		}
+		.frame(height: 14)
+	}
+	
+	private var _locationCard: some View {
+		_card {
+			Text("Phân bố vị trí").font(.headline)
+			_locationRow("Documents", _report.documents)
+			_locationRow("Library", _report.library)
+			_locationRow("tmp", _report.temporary)
+		}
+	}
+	
+	private func _locationRow(_ name: String, _ size: Int64) -> some View {
+		VStack(spacing: 6) {
+			HStack {
+				Text(verbatim: name)
+				Spacer()
+				Text(verbatim: _format(size)).foregroundStyle(.secondary)
+			}
+			ProgressView(value: Double(_fraction(size)))
+		}
+	}
+	
+	private var _categoryCard: some View {
+		_card {
+			Text("Mục dọn dẹp").font(.headline)
+			Text("Sắp xếp theo dung lượng. Mở rộng để chọn từng tệp.")
+				.font(.footnote).foregroundStyle(.secondary)
+			ForEach(_categories) { category in
+				Divider()
+				_categoryRow(category)
+				if _expanded.contains(category) {
+					ForEach(_report.items[category] ?? []) { item in
+						_itemRow(item, in: category)
 					}
 				}
-				.fontWeight(.semibold)
+			}
+		}
+	}
+	
+	private func _checkmark(_ isOn: Bool, partial: Bool, color: Color) -> some View {
+		Image(systemName: isOn ? "checkmark.circle.fill" : (partial ? "minus.circle.fill" : "circle"))
+			.font(.title3)
+			.foregroundStyle(isOn || partial ? color : Color.secondary)
+	}
+	
+	private func _categoryRow(_ category: StorageCategory) -> some View {
+		let ids = (_report.items[category] ?? []).map { $0.id }
+		let count = ids.filter { _selected.contains($0) }.count
+		let locked = category == .system
+		
+		return HStack(spacing: 12) {
+			Button {
+				if count == ids.count {
+					_selected.subtract(ids)
+				} else {
+					_selected.formUnion(ids)
+				}
+			} label: {
+				_checkmark(count == ids.count && !locked, partial: count > 0 && count < ids.count, color: category.color)
+			}
+			.buttonStyle(.plain)
+			.disabled(locked || _isCleaning)
+			.opacity(locked ? 0.3 : 1)
+			
+			Button {
+				withAnimation {
+					if _expanded.contains(category) {
+						_expanded.remove(category)
+					} else {
+						_expanded.insert(category)
+					}
+				}
+			} label: {
+				_categoryLabel(category)
+			}
+			.buttonStyle(.plain)
+		}
+	}
+	
+	private func _categoryLabel(_ category: StorageCategory) -> some View {
+		let size = _report.size(category)
+		let percent = Double(_fraction(size)) * 100
+		
+		return HStack(spacing: 10) {
+			Image(systemName: category.icon)
+				.font(.title3)
+				.foregroundStyle(category.color)
+				.frame(width: 28)
+			VStack(alignment: .leading, spacing: 3) {
+				Text(verbatim: category.title).font(.subheadline.weight(.semibold))
+				if let badge = category.badge {
+					Text(verbatim: badge.text)
+						.font(.caption2.weight(.semibold))
+						.foregroundStyle(badge.color)
+						.padding(.horizontal, 7)
+						.padding(.vertical, 2)
+						.background(badge.color.opacity(0.15), in: Capsule())
+				}
+				Text(verbatim: category.detail)
+					.font(.caption).foregroundStyle(.secondary)
+					.multilineTextAlignment(.leading)
+			}
+			Spacer(minLength: 4)
+			VStack(alignment: .trailing, spacing: 2) {
+				Text(verbatim: _format(size)).font(.subheadline)
+				Text(verbatim: percent < 0.1 ? "<0.1%" : String(format: "%.0f%%", percent))
+					.font(.caption2).foregroundStyle(.secondary)
+			}
+			Image(systemName: _expanded.contains(category) ? "chevron.down" : "chevron.right")
+				.font(.caption).foregroundStyle(.secondary)
+		}
+		.contentShape(Rectangle())
+	}
+	
+	private func _itemRow(_ item: StorageItem, in category: StorageCategory) -> some View {
+		let isOn = _selected.contains(item.id)
+		
+		return Button {
+			if isOn {
+				_selected.remove(item.id)
+			} else {
+				_selected.insert(item.id)
+			}
+		} label: {
+			HStack(spacing: 10) {
+				if category != .system {
+					_checkmark(isOn, partial: false, color: category.color)
+				}
+				VStack(alignment: .leading, spacing: 2) {
+					Text(verbatim: item.name).font(.footnote).lineLimit(1).truncationMode(.middle)
+					Text(verbatim: item.url.path.replacingOccurrences(of: NSHomeDirectory() + "/", with: ""))
+						.font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+				}
+				Spacer(minLength: 4)
+				Text(verbatim: _format(item.size)).font(.caption).foregroundStyle(.secondary)
+			}
+			.padding(.leading, 40)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.disabled(category == .system || _isCleaning)
+	}
+	
+	@ViewBuilder
+	private var _warningCard: some View {
+		if !_warnings.isEmpty {
+			_card {
+				Label("Đã chọn dữ liệu quan trọng", systemImage: "exclamationmark.triangle.fill")
+					.font(.headline)
+					.foregroundStyle(.orange)
+				ForEach(_warnings, id: \.self) { warning in
+					Text(verbatim: "• " + warning).font(.footnote).foregroundStyle(.secondary)
+				}
+			}
+		}
+	}
+	
+	@ViewBuilder
+	private var _cleanButton: some View {
+		if _selectedSize > 0 {
+			Button {
+				_confirm = true
+			} label: {
+				HStack {
+					if _isCleaning { ProgressView() }
+					Text(verbatim: _isCleaning ? "Đang dọn…" : "Dọn mục đã chọn \(_format(_selectedSize))")
+						.fontWeight(.semibold)
+				}
 				.frame(maxWidth: .infinity)
 				.padding(.vertical, 6)
 			}
 			.buttonStyle(.borderedProminent)
-			.tint(hasData ? .red : .gray)
-			.disabled(!hasData || _isCleaning)
-		} header: {
-			Text("Dọn dẹp dung lượng")
-		} footer: {
-			Text("Chứng chỉ sẽ không bao giờ bị xoá. Chỉ xoá tệp app và dữ liệu tạm.")
-		}
-	}
-}
-
-// MARK: - Alert
-extension StorageCleanupView {
-	private var _alertTitle: String {
-		switch _alertContent {
-		case .confirm(let kind): return kind.alertTitle
-		case .info(let title, _): return title
-		}
-	}
-
-	private var _alertMessage: String {
-		switch _alertContent {
-		case .confirm(let kind): return _confirmMessage(kind)
-		case .info(_, let message): return message
-		}
-	}
-
-	@ViewBuilder
-	private func _alertActions() -> some View {
-		switch _alertContent {
-		case .confirm(let kind):
-			Button("Dọn ngay", role: .destructive) { _runCleanup(kind) }
-			Button("Cancel", role: .cancel) { }
-		case .info:
-			Button("OK", role: .cancel) { }
-		}
-	}
-
-	private func _confirmMessage(_ kind: CleanupKind) -> String {
-		var text = "Sẽ giải phóng khoảng \(_format(_size(kind))). Thao tác này không thể hoàn tác."
-		if let note = kind.note { text += "\n" + note }
-		return text
-	}
-
-	/// Hiện thông báo sau một nhịp ngắn để hộp thoại trước kịp đóng (iOS bỏ qua alert mở chồng lúc đang đóng).
-	private func _presentInfo(title: String, message: String) {
-		Task { @MainActor in
-			try? await Task.sleep(nanoseconds: 350_000_000)
-			_alertContent = .info(title: title, message: message)
-			_showAlert = true
+			.controlSize(.large)
+			.tint(_warnings.isEmpty ? Color.accentColor : Color.orange)
+			.disabled(_isCleaning || _isLoading)
+			.padding(.horizontal, 16)
+			.padding(.vertical, 8)
 		}
 	}
 }
 
 // MARK: - Logic
 extension StorageCleanupView {
+	private func _fraction(_ size: Int64) -> CGFloat {
+		_report.total > 0 ? CGFloat(size) / CGFloat(_report.total) : 0
+	}
+	
 	private func _format(_ bytes: Int64) -> String {
-		let formatter = ByteCountFormatter()
-		formatter.countStyle = .file
-		formatter.allowedUnits = [.useKB, .useMB, .useGB]
-		formatter.allowsNonnumericFormatting = false
-		return formatter.string(fromByteCount: bytes)
+		ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 	}
-
-	private func _apply(_ snapshot: StorageSnapshot) {
-		_sizes = snapshot.sizes
-		_totalCapacity = snapshot.total
-		_freeCapacity = snapshot.free
-		_isLoading = false
+	
+	/// Chỉ rõ kiểu để tránh trùng `fetchRequest()` do Core Data sinh ra
+	private func _all<T: NSManagedObject>(_ entity: String) -> [T] {
+		(try? Storage.shared.context.fetch(NSFetchRequest<T>(entityName: entity))) ?? []
 	}
-
-	/// Đo lại toàn bộ ở luồng nền (các loại đo song song), rồi cập nhật giao diện một lần.
+	
+	/// Tên hiển thị của app theo uuid (đọc Core Data ở luồng chính).
+	private func _appNames() -> [String: String] {
+		var names: [String: String] = [:]
+		for app in _all("Imported") as [Imported] {
+			if let uuid = app.uuid { names[uuid] = app.name }
+		}
+		for app in _all("Signed") as [Signed] {
+			if let uuid = app.uuid { names[uuid] = app.name }
+		}
+		for cert in _all("CertificatePair") as [CertificatePair] {
+			if let uuid = cert.uuid { names[uuid] = cert.nickname ?? "Chứng chỉ" }
+		}
+		return names
+	}
+	
 	private func _reload() {
 		_isLoading = true
+		let names = _appNames()
 		Task { @MainActor in
-			let snapshot = await Task.detached(priority: .userInitiated) {
-				await StorageCleaner.measureAll()
+			let report = await Task.detached(priority: .userInitiated) {
+				StorageScanner.scan(names: names)
 			}.value
-			_apply(snapshot)
+			_report = report
+			_selected = Set((report.items[.cache] ?? []).map { $0.id })
+			_isLoading = false
 		}
 	}
-
-	private func _runCleanup(_ kind: CleanupKind) {
-		guard !_isCleaning else { return }
-
-		// Đang tải / giải nén thì không dọn (tệp tạm và thư mục app đang được dùng).
-		if kind != .network, _hasActiveJobs {
-			_presentInfo(
-				title: "Đang có tác vụ chạy",
-				message: "Xoá ngay lúc này có thể làm hỏng lượt tải hoặc giải nén đang chạy. Hãy chờ xong rồi dọn lại."
-			)
+	
+	private func _clean() {
+		guard DownloadManager.shared.downloads.isEmpty, ExtractManager.shared.extractItems.isEmpty else {
+			_message = "Đang tải hoặc giải nén. Hãy chờ xong rồi dọn lại."
 			return
 		}
-
-		let kinds: [CleanupKind] = kind == .all
-			? CleanupKind.allCases.filter { $0 != .all }
-			: [kind]
-		let usedBefore = _appUsed
-
+		
 		_isCleaning = true
-		UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-
+		let before = _report.total
+		let chosen = _report.items.mapValues { items in items.filter { _selected.contains($0.id) } }
+		
+		// Bản ghi Core Data xoá ở luồng chính, trước khi xoá tệp
+		_deleteRecords(chosen)
+		
+		let names = _appNames()
 		Task { @MainActor in
-			// 1) Xoá bản ghi Core Data trước: danh sách Thư viện cập nhật ngay, không còn app "ma".
-			if kinds.contains(.unsigned) { StorageCleaner.deleteRecords(Imported.fetchRequest()) }
-			if kinds.contains(.signed) { StorageCleaner.deleteRecords(Signed.fetchRequest()) }
-
-			// 2) Xoá file ở luồng nền để giao diện không bị đơ.
-			await Task.detached(priority: .utility) {
-				StorageCleaner.removeFiles(for: kinds)
+			let report = await Task.detached(priority: .userInitiated) {
+				StorageScanner.remove(chosen)
+				return StorageScanner.scan(names: names)
 			}.value
-
-			// 3) Đo lại và báo kết quả.
-			let snapshot = await Task.detached(priority: .userInitiated) {
-				await StorageCleaner.measureAll()
-			}.value
-			_apply(snapshot)
+			_report = report
+			_selected = []
 			_isCleaning = false
-
+			_message = "Đã giải phóng \(_format(max(before - report.total, 0)))."
 			UINotificationFeedbackGenerator().notificationOccurred(.success)
-			let freed = max(usedBefore - snapshot.used, 0)
-			_presentInfo(
-				title: "Đã dọn xong",
-				message: "Đã giải phóng \(_format(freed))."
-			)
 		}
 	}
-}
-
-// MARK: - Storage worker (không phụ thuộc giao diện, chạy được ở luồng nền)
-private struct StorageSnapshot {
-	var sizes: [CleanupKind: Int64]
-	var total: Int64
-	var free: Int64
-
-	var used: Int64 { sizes.values.reduce(0, +) }
-}
-
-private enum StorageCleaner {
-	/// Mục ở gốc Documents KHÔNG được tính / xoá là "Tệp khác".
-	/// "App" chứa Unsigned/Signed/Archives/Server/Tweaks nên được xử lý riêng bên dưới.
-	private static let documentsKeep: Set<String> = ["App", "Certificates", "Server", "pairingFile.plist"]
-
-	/// Mục trong Documents/App KHÔNG được tính / xoá là "Tệp khác" (đã có loại riêng hoặc cần cho máy chủ cài đặt).
-	private static let appFolderKeep: Set<String> = ["Unsigned", "Signed", "Archives", "Server"]
-
-	/// Giống `_createSourcesDirectory()` trong FeatherApp.swift.
-	private static let appFolders = ["Signed", "Unsigned", "Archives", "Server", "Tweaks"]
-
-	// MARK: Đo
-
-	static func measure(_ kind: CleanupKind) -> Int64 {
-		let fm = FileManager.default
-		switch kind {
-		case .unsigned: return folderSize(fm.unsigned)
-		case .signed: return folderSize(fm.signed)
-		case .archives: return folderSize(fm.archives)
-		case .other: return otherItems().reduce(0) { $0 + folderSize($1) }
-		case .temp: return folderSize(fm.temporaryDirectory)
-		case .network: return networkCacheSize()
-		case .all: return 0
-		}
-	}
-
-	static func measureAll() async -> StorageSnapshot {
-		let kinds = CleanupKind.allCases.filter { $0 != .all }
-
-		let sizes = await withTaskGroup(of: (CleanupKind, Int64).self) { group -> [CleanupKind: Int64] in
-			for kind in kinds {
-				group.addTask(priority: .userInitiated) {
-					(kind, StorageCleaner.measure(kind))
-				}
-			}
-			var result: [CleanupKind: Int64] = [:]
-			for await (kind, size) in group { result[kind] = size }
-			return result
-		}
-
-		let values = try? URL.documentsDirectory.resourceValues(forKeys: [
-			.volumeTotalCapacityKey,
-			.volumeAvailableCapacityForImportantUsageKey
-		])
-
-		return StorageSnapshot(
-			sizes: sizes,
-			total: Int64(values?.volumeTotalCapacity ?? 0),
-			free: values?.volumeAvailableCapacityForImportantUsage ?? 0
-		)
-	}
-
-	private static func networkCacheSize() -> Int64 {
-		var total = Int64(URLCache.shared.currentDiskUsage)
-		if let nuke = ImagePipeline.shared.configuration.dataCache as? DataCache {
-			total += Int64(nuke.totalSize)
-		}
-		return total
-	}
-
-	// MARK: Xoá
-
-	/// Xoá bản ghi Core Data (phải gọi ở luồng chính vì dùng viewContext).
-	@MainActor
-	static func deleteRecords<T: NSManagedObject>(_ request: NSFetchRequest<T>) {
+	
+	private func _deleteRecords(_ chosen: [StorageCategory: [StorageItem]]) {
 		let context = Storage.shared.context
-		guard let objects = try? context.fetch(request) else { return }
-		for object in objects { context.delete(object) }
-		if context.hasChanges { try? context.save() }
-	}
-
-	/// Xoá file theo từng loại. KHÔNG đụng tới chứng chỉ, và không bao giờ thoát app.
-	static func removeFiles(for kinds: [CleanupKind]) {
-		let fm = FileManager.default
-
-		for kind in kinds {
-			switch kind {
-			case .unsigned: removeContents(of: fm.unsigned)
-			case .signed: removeContents(of: fm.signed)
-			case .archives: removeContents(of: fm.archives)
-			case .other: for item in otherItems() { try? fm.removeItem(at: item) }
-			case .temp: removeContents(of: fm.temporaryDirectory)
-			case .network: clearNetworkCaches()
-			case .all: break
-			}
+		let apps = Set(((chosen[.unsigned] ?? []) + (chosen[.signed] ?? [])).map { $0.url.lastPathComponent })
+		let certificates = Set((chosen[.certificates] ?? []).map { $0.url.lastPathComponent })
+		
+		for app in _all("Imported") as [Imported] {
+			if apps.contains(app.uuid ?? "") { context.delete(app) }
 		}
-
-		// Trước đây app tự khởi động lại nên thư mục được tạo lại ở lần mở sau.
-		// Giờ app không thoát nữa, nên đảm bảo cấu trúc thư mục còn nguyên ngay lập tức.
-		ensureAppFolders()
-	}
-
-	private static func clearNetworkCaches() {
-		URLCache.shared.removeAllCachedResponses()
-
-		if let dataCache = ImagePipeline.shared.configuration.dataCache as? DataCache {
-			dataCache.removeAll()
+		for app in _all("Signed") as [Signed] {
+			if apps.contains(app.uuid ?? "") { context.delete(app) }
 		}
-		if let imageCache = ImagePipeline.shared.configuration.imageCache as? Nuke.ImageCache {
-			imageCache.removeAll()
+		for cert in _all("CertificatePair") as [CertificatePair] {
+			if certificates.contains(cert.uuid ?? "") { context.delete(cert) }
 		}
+		if context.hasChanges { Storage.shared.saveContext() }
 	}
+}
 
-	private static func ensureAppFolders() {
-		let fm = FileManager.default
-		let appDirectory = URL.documentsDirectory.appendingPathComponent("App")
-		for name in appFolders {
-			try? fm.createDirectoryIfNeeded(at: appDirectory.appendingPathComponent(name))
-		}
-	}
-
-	// MARK: Tệp khác
-
-	/// Tệp khác = các mục lẻ ở gốc Documents (vd. Downloads, Inbox) + các mục trong App/ không thuộc loại riêng (vd. Tweaks).
-	private static func otherItems() -> [URL] {
+// MARK: - Scanner (chạy ở luồng nền)
+private enum StorageScanner {
+	static func scan(names: [String: String]) -> StorageReport {
 		let fm = FileManager.default
 		let documents = URL.documentsDirectory
-		var items: [URL] = []
-
-		let rootItems = (try? fm.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil)) ?? []
-		items += rootItems.filter { !documentsKeep.contains($0.lastPathComponent) }
-
-		let appItems = (try? fm.contentsOfDirectory(
-			at: documents.appendingPathComponent("App"),
-			includingPropertiesForKeys: nil
-		)) ?? []
-		items += appItems.filter { !appFolderKeep.contains($0.lastPathComponent) }
-
-		return items
+		let app = documents.appendingPathComponent("App")
+		let library = fm.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+		let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+		let temporary = fm.temporaryDirectory
+		
+		var report = StorageReport()
+		report.documents = size(documents)
+		report.library = size(library)
+		report.temporary = size(temporary)
+		
+		let tmpItems = children(temporary)
+		let inboxFolders = tmpItems.filter { $0.lastPathComponent.hasSuffix("-Inbox") }
+		
+		report.items[.cache] = items(
+			tmpItems.filter { !$0.lastPathComponent.hasSuffix("-Inbox") } + children(caches),
+			names: names
+		)
+		report.items[.input] = items(
+			children(documents.appendingPathComponent("Downloads"))
+			+ children(documents.appendingPathComponent("Inbox"))
+			+ inboxFolders.flatMap { children($0) },
+			names: names
+		)
+		report.items[.unsigned] = items(children(fm.unsigned), names: names)
+		report.items[.signed] = items(children(fm.signed), names: names)
+		report.items[.archives] = items(children(fm.archives), names: names)
+		report.items[.certificates] = items(children(fm.certificates), names: names)
+		
+		let reserved: Set<String> = ["App", "Downloads", "Inbox", "Certificates", "Server", "pairingFile.plist"]
+		report.items[.project] = items(
+			children(documents).filter { !reserved.contains($0.lastPathComponent) }
+			+ children(app.appendingPathComponent("Tweaks")),
+			names: names
+		)
+		
+		// Phần còn lại (không xoá được) = tổng trừ các mục đã phân loại
+		let known = StorageCategory.allCases.reduce(Int64(0)) { $0 + report.size($1) }
+		let rest = max(report.total - known, 0)
+		report.items[.system] = [StorageItem(url: library, name: "Cơ sở dữ liệu và cấu hình", size: rest)]
+		
+		return report
 	}
-
-	// MARK: Helpers
-
-	private static func removeContents(of url: URL) {
+	
+	static func remove(_ chosen: [StorageCategory: [StorageItem]]) {
 		let fm = FileManager.default
-		guard let items = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) else { return }
-		for item in items { try? fm.removeItem(at: item) }
+		
+		for (category, items) in chosen where category != .system {
+			for item in items {
+				if category == .cache, item.url.path.contains("/Library/Caches/") {
+					// Giữ lại thư mục đệm vì thư viện ảnh còn đang dùng
+					if item.url.lastPathComponent == Bundle.main.bundleIdentifier {
+						URLCache.shared.removeAllCachedResponses()
+					} else if item.url.hasDirectoryPath {
+						for child in children(item.url) { try? fm.removeItem(at: child) }
+					} else {
+						try? fm.removeItem(at: item.url)
+					}
+				} else {
+					try? fm.removeItem(at: item.url)
+				}
+			}
+			if category == .cache, !items.isEmpty {
+				(ImagePipeline.shared.configuration.dataCache as? DataCache)?.removeAll()
+				(ImagePipeline.shared.configuration.imageCache as? Nuke.ImageCache)?.removeAll()
+			}
+		}
+		
+		let app = URL.documentsDirectory.appendingPathComponent("App")
+		for name in ["Signed", "Unsigned", "Archives", "Server", "Tweaks"] {
+			try? fm.createDirectoryIfNeeded(at: app.appendingPathComponent(name))
+		}
 	}
-
-	/// Kích thước (theo dung lượng thực chiếm trên đĩa) của một file hoặc cả thư mục.
-	private static func folderSize(_ url: URL) -> Int64 {
-		let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
-
-		if let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true {
+	
+	private static func children(_ url: URL) -> [URL] {
+		(try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+	}
+	
+	private static func items(_ urls: [URL], names: [String: String]) -> [StorageItem] {
+		urls
+			.map { StorageItem(url: $0, name: names[$0.lastPathComponent] ?? $0.lastPathComponent, size: size($0)) }
+			.filter { $0.size > 0 }
+			.sorted { $0.size > $1.size }
+	}
+	
+	private static func size(_ url: URL) -> Int64 {
+		let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+		
+		if let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true {
 			return Int64(values.totalFileAllocatedSize ?? 0)
 		}
-
-		guard let enumerator = FileManager.default.enumerator(
-			at: url,
-			includingPropertiesForKeys: keys,
-			options: [],
-			errorHandler: nil
-		) else { return 0 }
-
+		
+		guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return 0 }
+		
 		var total: Int64 = 0
-		for case let fileURL as URL in enumerator {
-			guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
-				  values.isRegularFile == true else { continue }
+		for case let file as URL in enumerator {
+			guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
 			total += Int64(values.totalFileAllocatedSize ?? 0)
 		}
 		return total

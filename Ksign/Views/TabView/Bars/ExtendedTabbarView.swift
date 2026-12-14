@@ -26,9 +26,6 @@ struct ExtendedTabbarView: View {
 				}
 			}
 		}
-		.onReceive(XSignQuickInstall.shared.$pendingSign) { app in
-			if app != nil { _selection = TabEnum.library.rawValue }
-		}
 		.tabViewStyle(.sidebarAdaptable)
 		.tabViewCustomization($customization)
 	}
