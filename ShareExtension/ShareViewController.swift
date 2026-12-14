@@ -24,7 +24,6 @@ final class XSignShareViewController: UIViewController {
 	private var _finished = false
 	private let _stack = UIStackView()
 	private let _player = AVPlayer()
-	private var _shownAt: CFTimeInterval = 0
 	
 	// xSign v2.0.2: khung trong suốt, làm việc âm thầm
 	override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
@@ -74,7 +73,7 @@ final class XSignShareViewController: UIViewController {
 		])
 	}
 	
-	// xSign v2.3.0: phát một lần (2,5 giây) rồi dừng ở khung cuối (Finder)
+	// xSign v2.3.3: video 2 giây, dừng ở Finder; không ép thời gian hiển thị
 	private func _buildAnimation() {
 		guard let url = Bundle.main.url(forResource: "xsign-intro", withExtension: "mp4") else { return }
 		
@@ -89,16 +88,12 @@ final class XSignShareViewController: UIViewController {
 		stage.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(stage)
 		
-		// Ô vuông theo bề ngang khung, tối đa 420; nền đen nên liền với video
-		let width = stage.widthAnchor.constraint(equalTo: view.widthAnchor)
-		width.priority = .defaultHigh
+		// Video dọc theo màn Pro Max, phủ cả khung; nền đen nên máy khác tỉ lệ cũng liền mạch
 		NSLayoutConstraint.activate([
-			stage.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-			stage.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-			stage.heightAnchor.constraint(equalTo: stage.widthAnchor),
-			stage.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
-			stage.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor),
-			width
+			stage.topAnchor.constraint(equalTo: view.topAnchor),
+			stage.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+			stage.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			stage.trailingAnchor.constraint(equalTo: view.trailingAnchor)
 		])
 	}
 	
@@ -106,7 +101,6 @@ final class XSignShareViewController: UIViewController {
 		super.viewDidAppear(animated)
 		guard !_started else { return }
 		_started = true
-		_shownAt = CACurrentMediaTime()
 		_player.play()
 		_load()
 	}
@@ -169,11 +163,8 @@ final class XSignShareViewController: UIViewController {
 			case .ready:
 				guard let port = listener.port?.rawValue else { return }
 				self._keepAlive()
-				// Chờ video chạy hết một lượt rồi mới mở xSign
-				DispatchQueue.main.async {
-					let wait = max(0, 2.5 - (CACurrentMediaTime() - self._shownAt))
-					DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self._openHost(port: port, name: name) }
-				}
+				// xSign v2.3.3: tệp sẵn sàng là mở xSign ngay, không chờ hết video
+				DispatchQueue.main.async { self._openHost(port: port, name: name) }
 			case .failed(let error):
 				self._show("Không mở được kết nối nội bộ.\n\(error.localizedDescription)")
 			default:
