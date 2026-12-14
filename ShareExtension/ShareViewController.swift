@@ -73,7 +73,7 @@ final class XSignShareViewController: UIViewController {
 		])
 	}
 	
-	// xSign v2.3.3: video 2 giây, dừng ở Finder; không ép thời gian hiển thị
+	// xSign v2.3.4: video 1 giây (tua nhanh 2 lần từ bản 2 giây, vẫn đủ từ logo Apple đến Finder), dừng ở Finder; không ép thời gian hiển thị
 	private func _buildAnimation() {
 		guard let url = Bundle.main.url(forResource: "xsign-intro", withExtension: "mp4") else { return }
 		
