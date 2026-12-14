@@ -23,8 +23,7 @@ final class XSignShareViewController: UIViewController {
 	private var _started = false
 	private var _finished = false
 	private let _stack = UIStackView()
-	private let _player = AVQueuePlayer()
-	private var _looper: AVPlayerLooper?
+	private let _player = AVPlayer()
 	private var _shownAt: CFTimeInterval = 0
 	
 	// xSign v2.0.2: khung trong suốt, làm việc âm thầm
@@ -75,13 +74,14 @@ final class XSignShareViewController: UIViewController {
 		])
 	}
 	
-	// xSign v2.2.0: phát video ngắn (2,2 giây, lặp lại nếu chuyển tệp lâu hơn)
+	// xSign v2.3.0: phát một lần (2,5 giây) rồi dừng ở khung cuối (Finder)
 	private func _buildAnimation() {
 		guard let url = Bundle.main.url(forResource: "xsign-intro", withExtension: "mp4") else { return }
 		
 		_player.isMuted = true
 		_player.preventsDisplaySleepDuringVideoPlayback = false
-		_looper = AVPlayerLooper(player: _player, templateItem: AVPlayerItem(url: url))
+		_player.actionAtItemEnd = .pause
+		_player.replaceCurrentItem(with: AVPlayerItem(url: url))
 		
 		let stage = PlayerView()
 		stage.playerLayer.player = _player
@@ -171,7 +171,7 @@ final class XSignShareViewController: UIViewController {
 				self._keepAlive()
 				// Chờ video chạy hết một lượt rồi mới mở xSign
 				DispatchQueue.main.async {
-					let wait = max(0, 2.2 - (CACurrentMediaTime() - self._shownAt))
+					let wait = max(0, 2.5 - (CACurrentMediaTime() - self._shownAt))
 					DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self._openHost(port: port, name: name) }
 				}
 			case .failed(let error):

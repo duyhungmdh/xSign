@@ -69,9 +69,9 @@ enum TabEnum: String, CaseIterable, Hashable {
 		return [
             .files,
             .library,
-            .appstore,
             .downloader,
 			.settings,
+            .appstore, // tab cuối = ô tròn riêng trên iOS 26
 		]
 	}
 	

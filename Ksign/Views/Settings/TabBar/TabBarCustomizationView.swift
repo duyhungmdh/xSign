@@ -205,9 +205,7 @@ extension TabBarCustomizationView {
 		} header: {
 			Text("Tab hiện tại")
 		} footer: {
-			if tabs.count > 5 {
-				Text("iPhone chỉ hiện 5 tab trên thanh, các tab còn lại nằm trong mục Thêm.")
-			}
+			Text("Tab cuối danh sách nằm ở ô tròn riêng bên phải (iOS 26). Di chuyển lên / xuống để đổi.")
 		}
 	}
 	

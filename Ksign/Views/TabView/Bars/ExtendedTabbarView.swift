@@ -18,10 +18,31 @@ struct ExtendedTabbarView: View {
 	
 	@State private var _selection: String = TabEnum.launchDefaultTab.rawValue
 		
+	private var _separateTab: TabEnum? {
+		TabEnum.defaultTabs.count > 1 ? TabEnum.defaultTabs.last : nil
+	}
+	
+	private var _mainTabs: [TabEnum] {
+		TabEnum.defaultTabs.filter { $0 != _separateTab }
+	}
+	
+	/// iOS 26 vẽ tab vai trò `.search` thành ô tròn tách khỏi thanh; iOS 18 giữ tab thường
+	private var _separateRole: TabRole? {
+		if #available(iOS 26, *) { return .search }
+		return nil
+	}
+	
 	var body: some View {
 		TabView(selection: $_selection) {
-			ForEach(TabEnum.defaultTabs, id: \.hashValue) { tab in
+			ForEach(_mainTabs, id: \.hashValue) { tab in
 				Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
+					TabEnum.view(for: tab)
+				}
+			}
+			
+			// xSign v2.3.0: tab cuối trong cấu hình nằm ở ô tròn riêng
+			if let tab = _separateTab {
+				Tab(tab.title, systemImage: tab.icon, value: tab.rawValue, role: _separateRole) {
 					TabEnum.view(for: tab)
 				}
 			}
