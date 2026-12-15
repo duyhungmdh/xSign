@@ -18,6 +18,9 @@ struct AppearanceView: View {
     @State private var _preset: Int = AccentColorManager.shared.presetIndex
     @State private var _customColor: Color = Color(xsignHex: AccentColorManager.shared.customHex)
     
+    @State private var _icon: XSignAppIcon = .current
+    @State private var _iconError: String?
+    
     private var _accentColor: Color { _accent.currentAccentColor }
     
     var body: some View {
@@ -27,6 +30,15 @@ struct AppearanceView: View {
             _accentSection()
             _styleSection()
             _iconSection()
+        }
+        .onAppear { _icon = .current }
+        .alert(
+            Text("Không đổi được biểu tượng"),
+            isPresented: Binding(get: { _iconError != nil }, set: { if !$0 { _iconError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: _iconError ?? "")
         }
         .onChange(of: _userIntefacerStyle) { value in
             if let style = UIUserInterfaceStyle(rawValue: value) {
@@ -43,8 +55,11 @@ extension AppearanceView {
         Section {
             VStack(spacing: 14) {
                 HStack(spacing: 12) {
-                    Image(uiImage: UIImage(named: Bundle.main.iconFileName ?? "") ?? UIImage())
-                        .appIconStyle(size: 52)
+                    Image(_icon.previewName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: Bundle.main.name).font(.headline)
                         Text("Xem trước màu chủ đạo")
@@ -176,25 +191,81 @@ extension AppearanceView {
     @ViewBuilder
     private func _iconSection() -> some View {
         Section {
-            Button {
-                UIApplication.shared.setAlternateIconName(nil)
-            } label: {
-                VStack(spacing: 6) {
-                    Image(uiImage: UIImage(named: Bundle.main.iconFileName ?? "") ?? UIImage())
-                        .appIconStyle(size: 64)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .strokeBorder(_accentColor, lineWidth: 2)
-                                .frame(width: 70, height: 70)
-                        )
-                    Text("Mặc định").font(.footnote).foregroundStyle(.primary)
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(XSignAppIcon.allCases) { icon in
+                    _iconButton(icon)
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .padding(.vertical, 6)
         } header: {
             Text("Biểu tượng ứng dụng")
         }
+    }
+    
+    private func _iconButton(_ icon: XSignAppIcon) -> some View {
+        let isSelected = _icon == icon
+        
+        return Button {
+            _setIcon(icon)
+        } label: {
+            VStack(spacing: 8) {
+                Image(icon.previewName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(_accentColor, lineWidth: 2)
+                            .frame(width: 72, height: 72)
+                            .opacity(isSelected ? 1 : 0)
+                    )
+                    .frame(width: 72, height: 72)
+                Text(icon.title)
+                    .font(.footnote)
+                    .foregroundStyle(isSelected ? _accentColor : Color.primary)
+            }
+        }
+        // bắt buộc: nhiều nút trên cùng một hàng List
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+    
+    private func _setIcon(_ icon: XSignAppIcon) {
+        guard icon != _icon, UIApplication.shared.supportsAlternateIcons else { return }
+        
+        UIApplication.shared.setAlternateIconName(icon.alternateName) { error in
+            DispatchQueue.main.async {
+                if let error {
+                    _iconError = error.localizedDescription
+                } else {
+                    _icon = icon
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Biểu tượng ứng dụng
+/// Tên `alternateName` phải trùng tên bộ `.appiconset` trong Assets.xcassets.
+enum XSignAppIcon: String, CaseIterable, Identifiable {
+    case v1, v2, v3
+    
+    var id: String { rawValue }
+    var alternateName: String? { self == .v1 ? nil : "MDH_\(rawValue)" }
+    var previewName: String { "IconPreview_\(rawValue)" }
+    var title: LocalizedStringKey {
+        switch self {
+        case .v1: return "Mặc định"
+        case .v2: return "MDH v2"
+        case .v3: return "MDH v3"
+        }
+    }
+    
+    static var current: XSignAppIcon {
+        let name = UIApplication.shared.alternateIconName
+        return allCases.first { $0.alternateName == name } ?? .v1
     }
 }
 
