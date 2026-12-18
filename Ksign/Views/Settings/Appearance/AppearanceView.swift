@@ -198,6 +198,7 @@ extension AppearanceView {
                 }
             }
             .padding(.vertical, 6)
+            .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
         } header: {
             Text("Biểu tượng ứng dụng")
         }
@@ -209,21 +210,23 @@ extension AppearanceView {
         return Button {
             _setIcon(icon)
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 Image(icon.previewName)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 64, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .frame(width: 54, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
                             .strokeBorder(_accentColor, lineWidth: 2)
-                            .frame(width: 72, height: 72)
+                            .frame(width: 60, height: 60)
                             .opacity(isSelected ? 1 : 0)
                     )
-                    .frame(width: 72, height: 72)
+                    .frame(width: 60, height: 60)
                 Text(icon.title)
-                    .font(.footnote)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(isSelected ? _accentColor : Color.primary)
             }
         }
@@ -250,7 +253,7 @@ extension AppearanceView {
 // MARK: - Biểu tượng ứng dụng
 /// Tên `alternateName` phải trùng tên bộ `.appiconset` trong Assets.xcassets.
 enum XSignAppIcon: String, CaseIterable, Identifiable {
-    case v1, v2, v3
+    case v1, v2, v3, v4, v5
     
     var id: String { rawValue }
     var alternateName: String? { self == .v1 ? nil : "MDH_\(rawValue)" }
@@ -258,8 +261,10 @@ enum XSignAppIcon: String, CaseIterable, Identifiable {
     var title: LocalizedStringKey {
         switch self {
         case .v1: return "Mặc định"
-        case .v2: return "MDH v2"
-        case .v3: return "MDH v3"
+        case .v2: return "v2"
+        case .v3: return "v3"
+        case .v4: return "v4"
+        case .v5: return "v5"
         }
     }
     

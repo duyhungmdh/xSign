@@ -15559,36 +15559,70 @@
         }
       }
     },
-    "MDH v2": {
+    "v2": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MDH v2"
+            "value": "v2"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "MDH v2"
+            "value": "v2"
           }
         }
       }
     },
-    "MDH v3": {
+    "v3": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MDH v3"
+            "value": "v3"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "MDH v3"
+            "value": "v3"
+          }
+        }
+      }
+    },
+    "v4": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v4"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v4"
+          }
+        }
+      }
+    },
+    "v5": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v5"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v5"
           }
         }
       }
