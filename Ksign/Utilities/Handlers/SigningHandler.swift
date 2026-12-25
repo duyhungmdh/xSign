@@ -54,7 +54,9 @@ final class SigningHandler: NSObject {
 		print(appUrl)
 		print(movedAppURL)
 		
+		let timer = XSignTiming.begin()
 		try _fileManager.copyItem(at: appUrl, to: movedAppURL)
+		XSignTiming.end("sign.copy", timer)
 		_movedAppPath = movedAppURL
 		_report(1, 0.4)
 		print("[\(_uuid)] Moved Payload to: \(movedAppURL.path)")
@@ -65,6 +67,7 @@ final class SigningHandler: NSObject {
 			throw SigningFileHandlerError.appNotFound
 		}
 		
+		let modifyTimer = XSignTiming.begin()
 		guard
 			let infoDictionary = NSDictionary(
 				contentsOf: movedAppPath.appendingPathComponent("Info.plist")
@@ -96,18 +99,11 @@ final class SigningHandler: NSObject {
 		try await _removeProvisioning(for: movedAppPath)
 		_report(1, 0.7)
 		
+        // xSign v2.4.3: chỉ inject MỘT lần (trước đây gọi 2 lần: mỗi tweak bị chép / chèn lặp lại)
         try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
         
         if _options.experiment_supportLiquidGlass {
             try await _locateMachosAndChangeToSDK26(for: movedAppPath)
-        }
-        
-        if _options.experiment_replaceSubstrateWithEllekit {
-            try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
-        } else {
-            if !_options.injectionFiles.isEmpty {
-                try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
-            }
         }
         
         if #available(iOS 19, *) {
@@ -118,10 +114,13 @@ final class SigningHandler: NSObject {
         let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
         try await handler.disinject()
         _report(1, 1.0)
+		XSignTiming.end("sign.modify", modifyTimer)
 		
 		if !_options.onlyModify {
 			_report(2, 0.05)
 			let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
+			let signTimer = XSignTiming.begin()
+			defer { XSignTiming.end("sign.zsign", signTimer) }
 			
 			if _options.doAdhocSigning {
 				try await handler.adhocSign()
@@ -133,10 +132,12 @@ final class SigningHandler: NSObject {
 		}
         _report(2, 1.0)
         _report(3, 0.15)
+        let finalizeTimer = XSignTiming.begin()
         try await self.move()
         _report(3, 0.6)
         try await self.addToDatabase()
         _report(3, 1.0)
+        XSignTiming.end("sign.finalize(move+db)", finalizeTimer)
 
         if let error = handler.hadError {
             throw error

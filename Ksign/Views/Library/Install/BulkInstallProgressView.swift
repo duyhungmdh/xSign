@@ -125,6 +125,7 @@ struct BulkInstallProgressView: View {
 
         Task.detached(priority: .background) {
             var hasStarted = false
+            var lastShown = -1.0
 
             while !Task.isCancelled {
                 let rawProgress = await UIApplication.installProgress(for: bundleID) ?? 0.0
@@ -137,10 +138,13 @@ struct BulkInstallProgressView: View {
                     ? _normalizeInstallProgress(rawProgress)
                     : 0.0
 
-                Logger.misc.info("Install progress for \(bundleID): \(progress) - \(rawProgress) - \(viewModel.installProgress)")
 
-                await MainActor.run {
+                // xSign v2.4.3: chỉ cập nhật khi đổi đáng kể
+                if abs(progress - lastShown) > 0.004 {
+                    lastShown = progress
+                    await MainActor.run {
                     viewModel.installProgress = progress
+                    }
                 }
 
                 if hasStarted && rawProgress == 0 {
@@ -152,7 +156,7 @@ struct BulkInstallProgressView: View {
                     break
                 }
 
-                try? await Task.sleep(nanoseconds: 1_000_000) // 1 ms
+                try? await Task.sleep(nanoseconds: 100_000_000) // 100 ms (trước: 1 ms, mỗi vòng gọi đồng bộ vào dịch vụ cài đặt)
             }
         }
     }

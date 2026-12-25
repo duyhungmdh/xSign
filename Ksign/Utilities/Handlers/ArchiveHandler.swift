@@ -40,12 +40,15 @@ final class ArchiveHandler: NSObject {
 
 		try _fileManager.createDirectoryIfNeeded(at: payloadUrl)
 		
+		let timer = XSignTiming.begin()
 		try _fileManager.copyItem(at: appUrl, to: movedAppURL)
+		XSignTiming.end("pack.clone", timer)
 		_payloadUrl = payloadUrl
 	}
 	
 	func archive() async throws -> URL {
-		return try await Task.detached(priority: .background) { [self] in
+		// xSign v2.4.3: trước đây `.background` làm nén bị hệ điều hành giảm tốc rất mạnh
+		return try await Task.detached(priority: .userInitiated) { [self] in
 			guard let payloadUrl = await self._payloadUrl else {
 				throw SigningFileHandlerError.appNotFound
 			}
@@ -53,17 +56,23 @@ final class ArchiveHandler: NSObject {
 			let zipUrl = self._uniqueWorkDir.appendingPathComponent("Archive.zip")
 			let ipaUrl = self._uniqueWorkDir.appendingPathComponent("Archive.ipa")
 			
+			let timer = XSignTiming.begin()
+			var lastPublished = -1.0
 			try await Zip.zipFiles(
 				paths: [payloadUrl],
 				zipFilePath: zipUrl,
 				password: nil,
 				compression: ZipCompression.allCases[ArchiveHandler.getCompressionLevel()],
 				progress: { progress in
+					// Mỗi tệp gọi một lần; chỉ báo khi tăng ≥ 1%, đỡ tạo hàng nghìn Task
+					guard progress - lastPublished >= 0.01 || progress >= 1 else { return }
+					lastPublished = progress
 					
 					Task { @MainActor in
 						self.viewModel.packageProgress = progress
 					}
 				})
+			XSignTiming.end("pack.zip(level \(ArchiveHandler.getCompressionLevel()))", timer)
 			
 			try FileManager.default.moveItem(at: zipUrl, to: ipaUrl)
 			return ipaUrl
