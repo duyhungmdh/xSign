@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     name: Build Beta
-    runs-on: self-hosted
+    runs-on: macos-latest
 
     steps:
       - name: Checkout Code
