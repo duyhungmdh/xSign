@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Dark icon unsupported" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This app's dark icon can't be replaced. You can still change the main icon." } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không thay được biểu tượng tối của app này. Bạn vẫn đổi được biểu tượng chính." } }
+      }
+    },
+
     "Processing" : {
       "extractionState" : "manual",
       "localizations" : {

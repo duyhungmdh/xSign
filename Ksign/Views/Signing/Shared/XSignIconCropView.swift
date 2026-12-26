@@ -60,6 +60,9 @@ struct XSignIconCropView: View {
 			}
 			.navigationTitle(String.localized("Crop icon"))
 			.navigationBarTitleDisplayMode(.inline)
+			.toolbarBackground(Color.black, for: .navigationBar)
+			.toolbarBackground(.visible, for: .navigationBar)
+			.toolbarColorScheme(.dark, for: .navigationBar)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(String.localized("Cancel")) { onFinish(nil) }
@@ -71,7 +74,7 @@ struct XSignIconCropView: View {
 			}
 		}
 		.navigationViewStyle(.stack)
-		.preferredColorScheme(.dark)
+		// xSign v2.6.0: KHÔNG dùng preferredColorScheme (nó đổi giao diện của cả app); chỉ tô tối màn cắt
 	}
 	
 	private func _gesture(side: CGFloat) -> some Gesture {

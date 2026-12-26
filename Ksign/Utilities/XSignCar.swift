@@ -52,9 +52,46 @@ enum XSignCar {
 		return names
 	}
 	
-	/// Không ghi gì: kiểm tra có rendition để thay không
-	static func supports(carURL: URL, appearance: Int, iconNames: [String]) -> Bool {
-		(try? _targets(carURL: carURL, appearance: appearance, iconNames: iconNames).blocks.isEmpty == false) ?? false
+	/// xSign v2.6.1: không ghi gì. Trả về nil nếu thay được cả ảnh sáng lẫn tối; ngược lại là lý do.
+	/// Chỉ thay được khi biểu tượng là ảnh phẳng thường. Biểu tượng nhiều lớp (iOS 26) hoặc ảnh lớn
+	/// nằm trong ảnh ghép thì iOS vẫn lấy ảnh gốc dù ta đã ghi ảnh mới.
+	static func unsupportedReason(carURL: URL, iconNames: [String]) -> String? {
+		do {
+			let found = try _iconRenditions(carURL: carURL, iconNames: iconNames)
+			var flat = Set<Int>()
+			var others = Set<Int>()
+			
+			for item in found.items {
+				let layout = item.csi.u16le(36)
+				switch layout {
+				case 12:
+					guard item.appearance == 0 || item.appearance == 1 else { continue }
+					let payload = 184 + item.csi.u32le(168)
+					guard
+						payload + 32 <= item.csi.count,
+						item.csi.subdata(in: payload..<(payload + 4)) == Data("MLEC".utf8),
+						item.csi.subdata(in: (payload + 16)..<(payload + 20)) == Data("KCBC".utf8)
+					else { return "kiểu mã hoá ảnh chưa hỗ trợ" }
+					flat.insert(item.appearance)
+				case 1010:
+					continue   // danh sách cỡ ảnh
+				case 1003:
+					// tham chiếu tới ảnh ghép: cỡ nhỏ thì bỏ qua, cỡ màn hình chính thì không thay được
+					if item.csi.u32le(12) >= 120 { others.insert(layout) }
+				default:
+					others.insert(layout)
+				}
+			}
+			
+			if !others.isEmpty {
+				return "biểu tượng nhiều lớp hoặc ảnh ghép (layout \(others.sorted().map(String.init).joined(separator: ", ")))"
+			}
+			if !flat.contains(0) { return "không có ảnh sáng để thay" }
+			if !flat.contains(1) { return "không có biểu tượng tối" }
+			return nil
+		} catch {
+			return error.localizedDescription
+		}
 	}
 	
 	/// appearance: 0 = sáng, 1 = tối. Trả về số khối đã thay.
@@ -221,6 +258,16 @@ private struct Bom {
 
 extension XSignCar {
 	fileprivate static func _targets(carURL: URL, appearance: Int, iconNames: [String]) throws -> CarTargets {
+		let found = try _iconRenditions(carURL: carURL, iconNames: iconNames)
+		var blocks: [(Int, Data)] = []
+		for item in found.items where item.appearance == appearance && item.csi.u16le(36) == 12 {   // chỉ rendition ảnh
+			blocks.append((item.block, item.csi))
+		}
+		return CarTargets(indexOffset: found.indexOffset, blocks: blocks)
+	}
+	
+	/// Mọi rendition thuộc AppIcon
+	fileprivate static func _iconRenditions(carURL: URL, iconNames: [String]) throws -> (indexOffset: Int, items: [(appearance: Int, block: Int, csi: Data)]) {
 		let data = try Data(contentsOf: carURL, options: .mappedIfSafe)
 		let bom = try Bom(data)
 		
@@ -258,24 +305,20 @@ extension XSignCar {
 		let identifiers = exact.isEmpty ? loose : exact
 		guard !identifiers.isEmpty else { throw XSignCarError.noIcon }
 		
-		var blocks: [(Int, Data)] = []
+		var items: [(appearance: Int, block: Int, csi: Data)] = []
 		var seen = Set<Int>()
 		for entry in try bom.entries(of: "RENDITIONS") {
 			let key = try bom.block(entry.key)
 			guard key.count >= attributeCount * 2 else { continue }
-			guard
-				key.u16le(2 * appearanceIndex) == appearance,
-				identifiers.contains(key.u16le(2 * identifierIndex))
-			else { continue }
+			guard identifiers.contains(key.u16le(2 * identifierIndex)) else { continue }
 			guard seen.insert(entry.value).inserted else { continue }
 			
 			let csi = try bom.block(entry.value)
 			guard csi.count >= 184, csi.prefix(4) == Data("ISTC".utf8) else { throw XSignCarError.invalid("CSI") }
-			guard csi.u16le(36) == 12 else { continue }   // chỉ rendition ảnh
-			blocks.append((entry.value, csi))
+			items.append((appearance: key.u16le(2 * appearanceIndex), block: entry.value, csi: csi))
 		}
 		
-		return CarTargets(indexOffset: bom.indexOffset, blocks: blocks)
+		return (indexOffset: bom.indexOffset, items: items)
 	}
 	
 	/// Ảnh vuông -> BGRA premultiplied, nền đen (biểu tượng app phải không trong suốt), chia khối KCBC, mỗi khối LZFSE

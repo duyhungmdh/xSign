@@ -89,33 +89,35 @@ final class SigningHandler: NSObject {
 		_log("Hồ sơ", "Đã cập nhật Info.plist")
 		_report(1, 0.55)
 		
-		// xSign v2.5.0: biểu tượng tối nằm trong Assets.car. Nếu cũng đổi biểu tượng sáng thì phải ghi
-		// vào cùng Assets.car (giữ nguyên tên AppIcon), nếu không iOS sẽ bỏ qua biểu tượng tối.
-		var lightIconInCar = false
+		// xSign v2.6.1:
+		// - Có biểu tượng tối và Assets.car thay được (ảnh phẳng): ghi ảnh tối + ảnh sáng vào Assets.car,
+		//   giữ nguyên CFBundleIconName để iOS tự đổi theo giao diện.
+		// - Còn lại, nếu có đổi biểu tượng chính: dùng tệp PNG rời (app như Instagram vẫn đổi được).
+		var iconWrittenToCar = false
 		if let dark = darkIcon {
 			_step(String.localized("Replacing icon"))
 			do {
 				guard let car = XSignCar.carURL(inApp: movedAppPath) else { throw XSignCarError.noIcon }
 				let names = XSignCar.iconNames(from: (infoDictionary as NSDictionary) as? [String: Any] ?? [:])
-				let replaced = try XSignCar.replaceIcon(carURL: car, image: dark, appearance: 1, iconNames: names)
-				_log("Biểu tượng", "Đã thay biểu tượng tối (\(replaced) mục trong Assets.car)")
-				
+				if let reason = XSignCar.unsupportedReason(carURL: car, iconNames: names) {
+					throw XSignCarError.unsupported(reason)
+				}
+				let darkCount = try XSignCar.replaceIcon(carURL: car, image: dark, appearance: 1, iconNames: names)
+				_log("Biểu tượng", "Đã thay biểu tượng tối (\(darkCount) mục trong Assets.car)")
 				if let light = appIcon {
-					if let count = try? XSignCar.replaceIcon(carURL: car, image: light, appearance: 0, iconNames: names), count > 0 {
-						lightIconInCar = true
-						_log("Biểu tượng", "Đã thay biểu tượng sáng trong Assets.car (\(count) mục)")
-					} else {
-						_log("Biểu tượng", "Không thay được biểu tượng sáng trong Assets.car, dùng cách thường (biểu tượng tối có thể không hiện)", level: "W")
-					}
+					let lightCount = try XSignCar.replaceIcon(carURL: car, image: light, appearance: 0, iconNames: names)
+					_log("Biểu tượng", "Đã thay biểu tượng chính (\(lightCount) mục trong Assets.car)")
+					iconWrittenToCar = true
 				}
 			} catch {
-				_log("Biểu tượng", "Bỏ qua biểu tượng tối: \(error.localizedDescription)", level: "W")
+				_log("Biểu tượng", "Không thay được biểu tượng tối: \(error.localizedDescription)", level: "W")
 			}
 		}
 		
-		if let icon = appIcon, !lightIconInCar {
-			_log("Biểu tượng", "Đã thay biểu tượng")
+		if let icon = appIcon, !iconWrittenToCar {
+			_step(String.localized("Replacing icon"))
 			try await _modifyDict(using: infoDictionary, for: icon, to: movedAppPath)
+			_log("Biểu tượng", "Đã thay biểu tượng chính")
 		}
 		
 		if let name = _options.appName {
@@ -275,35 +277,43 @@ extension SigningHandler {
 	}
 	
 	private func _modifyDict(using infoDictionary: NSMutableDictionary, for image: UIImage, to app: URL) async throws {
-		let imageSizes = [
-			(width: 120, height: 120, name: "FRIcon60x60@2x.png"),
-			(width: 152, height: 152, name: "FRIcon76x76@2x~ipad.png")
+		// (tên tệp, cạnh tính bằng điểm ảnh)
+		let files: [(name: String, side: CGFloat)] = [
+			("xSignIcon60x60@2x.png", 120),
+			("xSignIcon60x60@3x.png", 180),
+			("xSignIcon76x76@2x~ipad.png", 152),
+			("xSignIcon83.5x83.5@2x~ipad.png", 167)
 		]
 		
-		for imageSize in imageSizes {
-			let resizedImage = image.resize(imageSize.width, imageSize.height)
-			let imageData = resizedImage.pngData()
-			let fileURL = app.appendingPathComponent(imageSize.name)
-			
-			try imageData?.write(to: fileURL)
+		let format = UIGraphicsImageRendererFormat()
+		format.scale = 1
+		format.opaque = true
+		
+		for file in files {
+			let rect = CGRect(x: 0, y: 0, width: file.side, height: file.side)
+			let data = UIGraphicsImageRenderer(size: rect.size, format: format).pngData { context in
+				UIColor.black.setFill()
+				context.fill(rect)
+				image.draw(in: rect)
+			}
+			try data.write(to: app.appendingPathComponent(file.name))
 		}
 		
-		let cfBundleIcons: [String: Any] = [
-			"CFBundlePrimaryIcon": [
-				"CFBundleIconFiles": ["FRIcon60x60"],
-				"CFBundleIconName": "FRIcon"
-			]
-		]
+		// Khoá ở cấp ngoài cùng cũng trỏ tới biểu tượng gốc, phải bỏ
+		for key in ["CFBundleIconName", "CFBundleIconFile", "CFBundleIconFiles"] {
+			infoDictionary.removeObject(forKey: key)
+		}
 		
-		let cfBundleIconsIpad: [String: Any] = [
-			"CFBundlePrimaryIcon": [
-				"CFBundleIconFiles": ["FRIcon60x60", "FRIcon76x76"],
-				"CFBundleIconName": "FRIcon"
-			]
+		let variants: [(key: String, files: [String])] = [
+			("CFBundleIcons", ["xSignIcon60x60"]),
+			("CFBundleIcons~ipad", ["xSignIcon60x60", "xSignIcon76x76", "xSignIcon83.5x83.5"])
 		]
-		
-		infoDictionary["CFBundleIcons"] = cfBundleIcons
-		infoDictionary["CFBundleIcons~ipad"] = cfBundleIconsIpad
+		for variant in variants {
+			// giữ biểu tượng thay thế của app, chỉ thay biểu tượng chính
+			var icons = infoDictionary[variant.key] as? [String: Any] ?? [:]
+			icons["CFBundlePrimaryIcon"] = ["CFBundleIconFiles": variant.files]
+			infoDictionary[variant.key] = icons
+		}
 		
 		try infoDictionary.write(to: app.appendingPathComponent("Info.plist"))
 	}

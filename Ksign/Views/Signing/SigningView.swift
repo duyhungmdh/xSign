@@ -420,7 +420,7 @@ extension SigningView {
 			if let appURL = Storage.shared.getAppDirectory(for: app) {
 				let info = NSDictionary(contentsOf: appURL.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
 				if let car = XSignCar.carURL(inApp: appURL) {
-					supported = XSignCar.supports(carURL: car, appearance: 1, iconNames: XSignCar.iconNames(from: info))
+					supported = XSignCar.unsupportedReason(carURL: car, iconNames: XSignCar.iconNames(from: info)) == nil
 				}
 			}
 			
@@ -429,7 +429,7 @@ extension SigningView {
 					_darkIcon = image
 				} else {
 					_darkIcon = nil
-					_darkIconMessage = String.localized("This app has no dark icon in its asset catalog, so it can't be replaced.")
+					_darkIconMessage = String.localized("Dark icon unsupported")
 				}
 			}
 		}
