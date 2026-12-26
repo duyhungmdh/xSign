@@ -45,6 +45,7 @@ enum FR {
 		_ app: AppInfoPresentable,
 		using options: Options,
 		icon: UIImage?,
+		darkIcon: UIImage? = nil,
 		certificate: CertificatePair?,
 		progress: ((Int, Double) -> Void)? = nil,
 		completion: @escaping (Error?) -> Void
@@ -56,6 +57,7 @@ enum FR {
 				handler.appCertificate = certificate
 			}
 			handler.appIcon = icon
+			handler.darkIcon = darkIcon
 			
 			do {
 				try await handler.copy()

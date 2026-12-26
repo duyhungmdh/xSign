@@ -27,6 +27,8 @@ final class SigningHandler: NSObject {
 	// to adhoc signing (if the option is on, otherwise
 	// throw an error
 	var appIcon: UIImage?
+	/// xSign v2.5.0: biểu tượng tối, ghi vào Assets.car (chỉ thay được khi app đã có sẵn biểu tượng tối)
+	var darkIcon: UIImage?
 	var appCertificate: CertificatePair?
 	
 	init(app: AppInfoPresentable, options: Options = OptionsManager.shared.options) {
@@ -40,6 +42,15 @@ final class SigningHandler: NSObject {
 	/// xSign v7.3: báo chặng cho hộp thoại ký. stage 1 = Chuẩn bị, 2 = Đang ký, 3 = Đóng gói; fraction 0...1
 	var onProgress: ((Int, Double) -> Void)?
 	private func _report(_ stage: Int, _ fraction: Double) { onProgress?(stage, fraction) }
+	
+	/// Nhật ký + tên bước cho hộp thoại "Đang xử lý"
+	private func _log(_ source: String, _ message: String, level: String = "I") {
+		SigningProgressCenter.shared.log(source, message, level: level)
+	}
+	
+	private func _step(_ title: String) {
+		SigningProgressCenter.shared.setStep(title)
+	}
 	
 	func copy() async throws {
 		guard let appUrl = Storage.shared.getAppDirectory(for: _app) else {
@@ -68,6 +79,7 @@ final class SigningHandler: NSObject {
 		}
 		
 		let modifyTimer = XSignTiming.begin()
+		_step(String.localized("Editing app info"))
 		guard
 			let infoDictionary = NSDictionary(
 				contentsOf: movedAppPath.appendingPathComponent("Info.plist")
@@ -77,9 +89,35 @@ final class SigningHandler: NSObject {
 		}
 		
 		try await _modifyDict(using: infoDictionary, with: _options, to: movedAppPath)
+		_log("Hồ sơ", "Đã cập nhật Info.plist")
 		_report(1, 0.55)
 		
-		if let icon = appIcon {
+		// xSign v2.5.0: biểu tượng tối nằm trong Assets.car. Nếu cũng đổi biểu tượng sáng thì phải ghi
+		// vào cùng Assets.car (giữ nguyên tên AppIcon), nếu không iOS sẽ bỏ qua biểu tượng tối.
+		var lightIconInCar = false
+		if let dark = darkIcon {
+			_step(String.localized("Replacing icon"))
+			do {
+				guard let car = XSignCar.carURL(inApp: movedAppPath) else { throw XSignCarError.noIcon }
+				let names = XSignCar.iconNames(from: (infoDictionary as NSDictionary) as? [String: Any] ?? [:])
+				let replaced = try XSignCar.replaceIcon(carURL: car, image: dark, appearance: 1, iconNames: names)
+				_log("Biểu tượng", "Đã thay biểu tượng tối (\(replaced) mục trong Assets.car)")
+				
+				if let light = appIcon {
+					if let count = try? XSignCar.replaceIcon(carURL: car, image: light, appearance: 0, iconNames: names), count > 0 {
+						lightIconInCar = true
+						_log("Biểu tượng", "Đã thay biểu tượng sáng trong Assets.car (\(count) mục)")
+					} else {
+						_log("Biểu tượng", "Không thay được biểu tượng sáng trong Assets.car, dùng cách thường (biểu tượng tối có thể không hiện)", level: "W")
+					}
+				}
+			} catch {
+				_log("Biểu tượng", "Bỏ qua biểu tượng tối: \(error.localizedDescription)", level: "W")
+			}
+		}
+		
+		if let icon = appIcon, !lightIconInCar {
+			_log("Biểu tượng", "Đã thay biểu tượng")
 			try await _modifyDict(using: infoDictionary, for: icon, to: movedAppPath)
 		}
 		
@@ -97,10 +135,14 @@ final class SigningHandler: NSObject {
 		
         try await _removeCodeSignature(for: movedAppPath)
 		try await _removeProvisioning(for: movedAppPath)
+		_log("Hồ sơ", "Đã xoá chữ ký và provisioning cũ")
 		_report(1, 0.7)
 		
+        _step(String.localized("Fixing dependencies"))
         // xSign v2.4.3: chỉ inject MỘT lần (trước đây gọi 2 lần: mỗi tweak bị chép / chèn lặp lại)
+        let injectTimer = XSignTiming.begin()
         try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
+        _log("Tiêm", String(format: "Đã xử lý các plugin tiêm (%d tệp, %.1fs)", _options.injectionFiles.count, CFAbsoluteTimeGetCurrent() - injectTimer))
         
         if _options.experiment_supportLiquidGlass {
             try await _locateMachosAndChangeToSDK26(for: movedAppPath)
@@ -115,12 +157,18 @@ final class SigningHandler: NSObject {
         try await handler.disinject()
         _report(1, 1.0)
 		XSignTiming.end("sign.modify", modifyTimer)
+		_log("Hệ thống", "Chuẩn bị xong")
 		
 		if !_options.onlyModify {
 			_report(2, 0.05)
 			let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
 			let signTimer = XSignTiming.begin()
-			defer { XSignTiming.end("sign.zsign", signTimer) }
+			_step(String.localized("Signing app"))
+			_log("Zsign", "Bắt đầu ký")
+			defer {
+				XSignTiming.end("sign.zsign", signTimer)
+				_log("Zsign", String(format: "Ký xong (%.1fs)", CFAbsoluteTimeGetCurrent() - signTimer))
+			}
 			
 			if _options.doAdhocSigning {
 				try await handler.adhocSign()
@@ -133,6 +181,7 @@ final class SigningHandler: NSObject {
         _report(2, 1.0)
         _report(3, 0.15)
         let finalizeTimer = XSignTiming.begin()
+        _step(String.localized("Packaging"))
         try await self.move()
         _report(3, 0.6)
         try await self.addToDatabase()

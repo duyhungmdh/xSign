@@ -593,6 +593,12 @@ final class SigningProgressCenter: ObservableObject {
 	@Published private(set) var app: AppInfoPresentable?
 	/// v1.9.4: ký xong mà không tự đóng → hộp thoại giữ lại và hiện nút Chia sẻ / Cài đặt
 	@Published private(set) var showsResultActions: Bool = false
+	/// xSign v2.5.0: nhật ký, tên bước hiện tại và đồng hồ cho hộp thoại "Đang xử lý"
+	@Published private(set) var logs: [String] = []
+	@Published private(set) var stepTitle: String = ""
+	@Published private(set) var startDate: Date?
+	@Published private(set) var endDate: Date?
+	@Published var showsLog: Bool = true
 	
 	static let stageCount = 4
 	private var _hideWork: DispatchWorkItem?
@@ -627,8 +633,62 @@ final class SigningProgressCenter: ObservableObject {
 			showsResultActions = false
 			stage = 1
 			stageFraction = 0
+			logs = []
+			startDate = Date()
+			endDate = nil
+			showsLog = true
+			stepTitle = String.localized("Preparing")
 			phase = .running
 			_startCreep()
+			_logHeader(app: app, certificateName: certificateName)
+		}
+	}
+	
+	/// Dòng nhật ký: "10:07:59.041 I Hệ thống  nội dung". level: I thông tin, W cảnh báo, E lỗi.
+	func log(_ source: String, _ message: String, level: String = "I") {
+		let stamp = Self._stampFormatter.string(from: Date())
+		let line = "\(stamp) \(level) \(source)  \(message)"
+		_main { [self] in
+			logs.append(line)
+			if logs.count > 400 { logs.removeFirst(logs.count - 400) }
+		}
+	}
+	
+	func setStep(_ title: String) {
+		_main { [self] in stepTitle = title }
+	}
+	
+	private static let _stampFormatter: DateFormatter = {
+		let f = DateFormatter()
+		f.dateFormat = "HH:mm:ss.SSS"
+		return f
+	}()
+	
+	private static var _deviceModel: String {
+		var info = utsname()
+		uname(&info)
+		return withUnsafePointer(to: &info.machine) {
+			$0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+		}
+	}
+	
+	/// Đang ở trong `_main`, nên ghi thẳng vào `logs`
+	private func _logHeader(app: AppInfoPresentable, certificateName: String) {
+		let rule = String(repeating: "─", count: 34)
+		let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+		let lines: [(String, String)] = [
+			("Hệ thống", rule),
+			("Hệ thống", "Tác vụ mới bắt đầu  \(Date().formatted(date: .numeric, time: .standard))"),
+			("Hệ thống", "xSign v\(version)  ·  \(Self._deviceModel)  ·  iOS \(UIDevice.current.systemVersion)"),
+			("Hệ thống", "Tác vụ  Đóng gói & ký"),
+			("Hệ thống", "Dự án  \(app.name ?? "?")"),
+			("Hệ thống", "Định danh  \(app.identifier ?? "?")"),
+			("Hệ thống", "Phiên bản  \(app.version ?? "?")"),
+			("Hệ thống", "Chứng chỉ  \(certificateName.isEmpty ? "—" : certificateName)"),
+			("Hệ thống", rule)
+		]
+		for (source, text) in lines {
+			logs.append("\(Self._stampFormatter.string(from: Date())) I \(source)  \(text)")
 		}
 	}
 	
@@ -641,6 +701,7 @@ final class SigningProgressCenter: ObservableObject {
 			} else {
 				stage = min(newStage, Self.stageCount - 1)
 				stageFraction = clamped
+				stepTitle = [String.localized("Preparing"), String.localized("Signing app"), String.localized("Packaging"), String.localized("Done")][min(max(stage, 1), 4) - 1]
 			}
 		}
 	}
@@ -657,6 +718,9 @@ final class SigningProgressCenter: ObservableObject {
 			guard phase == .running else { return }
 			_stopCreep()
 			phase = .done
+			endDate = Date()
+			stepTitle = String.localized("Done")
+			logs.append("\(Self._stampFormatter.string(from: Date())) I Hệ thống  Hoàn tất")
 			stage = Self.stageCount
 			stageFraction = 1
 			if autoDismiss {
@@ -674,6 +738,7 @@ final class SigningProgressCenter: ObservableObject {
 			guard phase == .running else { return }
 			_stopCreep()
 			phase = .failed
+			endDate = Date()
 		}
 	}
 	
@@ -733,11 +798,23 @@ struct SigningSheetContent: View {
 		return XSignShare.signedFileName(source: _center.app, signed: signed)
 	}
 	
+	private var _isActive: Bool { _center.phase == .running || _center.phase == .failed }
+	
+	private var _title: String {
+		switch _center.phase {
+		case .running: return String.localized("Processing")
+		case .failed: return String.localized("Error")
+		default: return String.localized("Completed")
+		}
+	}
+	
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
+		VStack(alignment: .leading, spacing: 12) {
+			_topBar
 			if let app = _center.app {
 				XSignSheetHeader(app: app, certificateName: _center.certificateName)
 			}
+			_stepRow
 			XSignStageProgress(
 				steps: _steps,
 				stage: _center.stage,
@@ -746,6 +823,9 @@ struct SigningSheetContent: View {
 				isDone: _center.phase == .done,
 				isFailed: _center.phase == .failed
 			)
+			if _center.showsLog, _isActive || !_center.showsResultActions {
+				XSignSigningLog(lines: _center.logs)
+			}
 			if _center.showsResultActions, _center.phase == .done, let signed = _signedApp {
 				_resultActions(signed)
 			}
@@ -755,6 +835,61 @@ struct SigningSheetContent: View {
 		.padding(.bottom, 8)
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 		.background(XSignSheetBG.color.ignoresSafeArea())
+	}
+	
+	/// [Chạy nền]   Đang xử lý   [danh sách]
+	private var _topBar: some View {
+		ZStack {
+			Text(verbatim: _title).font(.headline)
+			HStack {
+				if _center.phase == .running {
+					Button {
+						NotificationCenter.default.post(name: NSNotification.Name("xsign.signingToBackground"), object: nil)
+					} label: {
+						Text(String.localized("Run in background"))
+							.font(.subheadline)
+							.padding(.horizontal, 14)
+							.padding(.vertical, 7)
+							.background(Capsule().fill(Color(.secondarySystemFill)))
+					}
+					.buttonStyle(.plain)
+					.foregroundStyle(.tint)
+				}
+				Spacer()
+				Button {
+					withAnimation(.snappy) { _center.showsLog.toggle() }
+				} label: {
+					Image(systemName: _center.showsLog ? "list.bullet.rectangle.fill" : "list.bullet.rectangle")
+						.font(.system(size: 17))
+						.frame(width: 34, height: 34)
+						.background(Circle().fill(Color(.secondarySystemFill)))
+				}
+				.buttonStyle(.plain)
+				.foregroundStyle(.tint)
+			}
+		}
+	}
+	
+	/// "Sửa phụ thuộc  Instagram          00:07"
+	private var _stepRow: some View {
+		HStack(alignment: .firstTextBaseline, spacing: 8) {
+			Text(verbatim: _center.stepTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+			if let name = _center.app?.name {
+				Text(verbatim: name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+			}
+			Spacer(minLength: 8)
+			TimelineView(.periodic(from: .now, by: 1)) { context in
+				Text(verbatim: _elapsed(until: _center.endDate ?? context.date))
+					.font(.system(.footnote, design: .monospaced))
+					.foregroundStyle(.secondary)
+			}
+		}
+	}
+	
+	private func _elapsed(until end: Date) -> String {
+		guard let start = _center.startDate else { return "00:00" }
+		let seconds = max(0, Int(end.timeIntervalSince(start)))
+		return String(format: "%02d:%02d", seconds / 60, seconds % 60)
 	}
 	
 	/// Hàng dưới cùng: tên tệp .ipa + nút Chia sẻ + nút Cài đặt
@@ -805,5 +940,33 @@ struct SigningSheetContent: View {
 			.buttonStyle(.plain)
 		}
 		.padding(.top, 4)
+	}
+}
+
+/// Nhật ký ký: chữ đơn cách, tự cuộn xuống dòng mới nhất
+struct XSignSigningLog: View {
+	let lines: [String]
+	
+	var body: some View {
+		ScrollViewReader { proxy in
+			ScrollView {
+				LazyVStack(alignment: .leading, spacing: 1) {
+					ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+						Text(verbatim: line)
+							.font(.system(size: 11, design: .monospaced))
+							.foregroundStyle(.secondary)
+							.frame(maxWidth: .infinity, alignment: .leading)
+							.textSelection(.enabled)
+					}
+					Color.clear.frame(height: 1).id("xsign.log.end")
+				}
+				.padding(10)
+			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+			.background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemFill)))
+			.onChange(of: lines.count) { _ in
+				withAnimation(.linear(duration: 0.1)) { proxy.scrollTo("xsign.log.end", anchor: .bottom) }
+			}
+		}
 	}
 }

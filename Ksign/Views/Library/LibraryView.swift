@@ -211,7 +211,11 @@ struct LibraryView: View {
 			}) {
 				SigningSheetContent()
 					// v1.9.4: ký xong giữ hộp thoại → cao hơn để chứa hàng nút Chia sẻ / Cài đặt
-					.presentationDetents([.height(_signingProgress.showsResultActions ? 268 : 210)])
+					.presentationDetents(
+						_signingProgress.showsResultActions && _signingProgress.phase == .done
+						? [.height(268)]
+						: [.fraction(0.62), .large]
+					)
 					.presentationDragIndicator(.visible)
 					.interactiveDismissDisabled(_signingProgress.phase == .running)
 					.xsignSheetBackground()
@@ -231,8 +235,28 @@ struct LibraryView: View {
 						}
 					}
 				} else if phase == .idle {
+					let wasPresenting = _isSigningSheetPresenting
 					_isSigningSheetPresenting = false
+					// Đã "Chạy nền" thì onDismiss của hộp thoại ký không chạy, nên mở hộp thoại cài tại đây
+					if !wasPresenting, _pendingInstallAfterSigning {
+						_pendingInstallAfterSigning = false
+						DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+							if let app = _signedApps.first {
+								_selectedInstallAppPresenting = AnyApp(base: app)
+							}
+						}
+					}
+				} else if phase == .failed {
+					// lỗi khi đang chạy nền: đưa hộp thoại trở lại để xem nhật ký
+					if !_isSigningSheetPresenting { _isSigningSheetPresenting = true }
 				}
+			}
+			.onReceive(SigningProgressCenter.shared.$showsResultActions) { show in
+				// ký xong khi đang chạy nền: đưa hộp thoại trở lại để hiện nút Chia sẻ / Cài đặt
+				if show, !_isSigningSheetPresenting { _isSigningSheetPresenting = true }
+			}
+			.onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("xsign.signingToBackground"))) { _ in
+				_isSigningSheetPresenting = false
 			}
 			.fullScreenCover(item: $_selectedSigningAppPresenting, onDismiss: {
 				if SigningProgressCenter.shared.phase != .idle, !_isSigningSheetPresenting {

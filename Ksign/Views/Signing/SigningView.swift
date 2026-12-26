@@ -25,6 +25,13 @@ struct SigningView: View {
 	@State private var _isSigning = false
 	@State private var _selectedPhoto: PhotosPickerItem? = nil
 	@State var appIcon: UIImage?
+	// xSign v2.5.0: biểu tượng tối + cắt ảnh
+	@State private var _darkIcon: UIImage?
+	@State private var _isDarkFilePickerPresenting = false
+	@State private var _isDarkImagePickerPresenting = false
+	@State private var _darkPhoto: PhotosPickerItem? = nil
+	@State private var _cropRequest: XSignIconCropRequest?
+	@State private var _darkIconMessage: String?
 	
 	var signAndInstall: Bool = false
 	
@@ -97,6 +104,7 @@ struct SigningView: View {
 				) {
 					_temporaryOptions = OptionsManager.shared.options
 					appIcon = nil
+					_darkIcon = nil
 				}
 			}
 			.sheet(isPresented: $_isAltPickerPresenting) { SigningAlternativeIconView(app: app, appIcon: $appIcon, isModifing: .constant(true)) }
@@ -109,7 +117,33 @@ struct SigningView: View {
 					}
 				)
 			}
+			.sheet(isPresented: $_isDarkFilePickerPresenting) {
+				FileImporterRepresentableView(
+					allowedContentTypes: [.image],
+					onDocumentsPicked: { urls in
+						guard let url = urls.first, let image = UIImage.fromFile(url)?.resizeToSquare() else { return }
+						_setDarkIcon(image)
+					}
+				)
+			}
+			.sheet(item: $_cropRequest) { request in
+				XSignIconCropView(image: request.image) { cropped in
+					_cropRequest = nil
+					guard let cropped else { return }
+					if request.isDark {
+						_setDarkIcon(cropped)
+					} else {
+						appIcon = cropped
+					}
+				}
+			}
+			.alert(String.localized("Dark icon"), isPresented: Binding(get: { _darkIconMessage != nil }, set: { if !$0 { _darkIconMessage = nil } })) {
+				Button(String.localized("OK"), role: .cancel) { }
+			} message: {
+				Text(verbatim: _darkIconMessage ?? "")
+			}
 			.photosPicker(isPresented: $_isImagePickerPresenting, selection: $_selectedPhoto)
+			.photosPicker(isPresented: $_isDarkImagePickerPresenting, selection: $_darkPhoto)
 			.fullScreenCover(isPresented: $_isLogsPresenting ) {
 				LogsView(manager: LogsManager.shared)
 					.compatNavigationTransition(id: "showLogs", ns: _namespace)
@@ -118,10 +152,23 @@ struct SigningView: View {
 				guard let newValue else { return }
 				
 				Task {
+					// xSign v2.5.0: "Chọn và cắt từ Ảnh": mở màn hình cắt thay vì tự cắt giữa
 					if let data = try? await newValue.loadTransferable(type: Data.self),
-					   let image = UIImage(data: data)?.resizeToSquare() {
-						appIcon = image
+					   let image = UIImage(data: data) {
+						_cropRequest = XSignIconCropRequest(image: image, isDark: false)
 					}
+					_selectedPhoto = nil
+				}
+			}
+			.onChange(of: _darkPhoto) { newValue in
+				guard let newValue else { return }
+				
+				Task {
+					if let data = try? await newValue.loadTransferable(type: Data.self),
+					   let image = UIImage(data: data) {
+						_cropRequest = XSignIconCropRequest(image: image, isDark: true)
+					}
+					_darkPhoto = nil
 				}
 			}
 			.animation(.smooth, value: _isSigning)
@@ -176,20 +223,141 @@ struct SigningView: View {
 
 // MARK: - Extension: View
 extension SigningView {
+	/// Hàng biểu tượng: bấm vào biểu tượng hoặc nút sửa để mở menu 4 tùy chọn
+	@ViewBuilder
+	private func _iconRow(for app: AppInfoPresentable) -> some View {
+		Menu {
+			Button { _isFilePickerPresenting = true } label: {
+				Label(String.localized("Choose from Files"), systemImage: "folder")
+			}
+			Button { _isImagePickerPresenting = true } label: {
+				Label(String.localized("Choose and crop from Photos"), systemImage: "photo")
+			}
+			Menu {
+				Button { _isDarkFilePickerPresenting = true } label: {
+					Label(String.localized("Choose from Files"), systemImage: "folder")
+				}
+				Button { _isDarkImagePickerPresenting = true } label: {
+					Label(String.localized("Choose and crop from Photos"), systemImage: "photo")
+				}
+			} label: {
+				Label(String.localized("Change dark icon"), systemImage: "moon.stars")
+			}
+			Divider()
+			Button(role: .destructive) {
+				appIcon = nil
+				_darkIcon = nil
+			} label: {
+				Label(String.localized("Restore default"), systemImage: "arrow.uturn.backward")
+			}
+		} label: {
+			HStack(spacing: 12) {
+				ZStack(alignment: .bottomTrailing) {
+					if let icon = appIcon {
+						Image(uiImage: icon).appIconStyle(size: 55)
+					} else {
+						FRAppIconView(app: app, size: 55)
+					}
+					if appIcon != nil || _darkIcon != nil {
+						Image(systemName: "pencil")
+							.font(.system(size: 10, weight: .bold))
+							.foregroundStyle(.white)
+							.frame(width: 20, height: 20)
+							.background(Circle().fill(.tint))
+							.offset(x: 5, y: 5)
+					}
+				}
+				
+				VStack(alignment: .leading, spacing: 2) {
+					Text(verbatim: _temporaryOptions.appName ?? app.name ?? "")
+						.font(.headline)
+						.foregroundStyle(.primary)
+						.lineLimit(1)
+					Text(verbatim: _temporaryOptions.appIdentifier ?? app.identifier ?? "")
+						.font(.system(.caption, design: .monospaced))
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+						.truncationMode(.middle)
+				}
+				
+				Spacer(minLength: 8)
+				
+				Image(systemName: "square.and.pencil")
+					.font(.system(size: 18))
+					.foregroundStyle(.tint)
+					.frame(width: 38, height: 38)
+					.background(Circle().fill(Color(.secondarySystemFill)))
+			}
+			.contentShape(Rectangle())
+		}
+	}
+	
+	/// "Biểu tượng tối  Đã đặt" + mô tả + nút xoá
+	@ViewBuilder
+	private func _darkIconRow(_ icon: UIImage) -> some View {
+		HStack(alignment: .top, spacing: 12) {
+			Image(uiImage: icon)
+				.resizable()
+				.scaledToFill()
+				.frame(width: 62, height: 62)
+				.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+				.overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+			
+			VStack(alignment: .leading, spacing: 4) {
+				HStack(spacing: 6) {
+					Image(systemName: "moon.stars").foregroundStyle(.tint)
+					Text(String.localized("Dark icon")).font(.subheadline.weight(.semibold))
+					Text(String.localized("Set")).font(.caption).foregroundStyle(.tint)
+				}
+				Text(String.localized("Dark icon hint"))
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
+			
+			Spacer(minLength: 4)
+			
+			Button {
+				_darkIcon = nil
+			} label: {
+				Image(systemName: "trash")
+					.font(.system(size: 17))
+					.foregroundStyle(.tint)
+					.frame(width: 38, height: 38)
+					.background(Circle().fill(Color(.secondarySystemFill)))
+			}
+			.buttonStyle(.borderless)
+		}
+	}
+	
+	/// Chỉ nhận biểu tượng tối khi Assets.car của app có sẵn biểu tượng tối để thay
+	private func _setDarkIcon(_ image: UIImage) {
+		let app = self.app
+		Task.detached(priority: .userInitiated) {
+			var supported = false
+			if let appURL = Storage.shared.getAppDirectory(for: app) {
+				let info = NSDictionary(contentsOf: appURL.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
+				if let car = XSignCar.carURL(inApp: appURL) {
+					supported = XSignCar.supports(carURL: car, appearance: 1, iconNames: XSignCar.iconNames(from: info))
+				}
+			}
+			
+			await MainActor.run {
+				if supported {
+					_darkIcon = image
+				} else {
+					_darkIcon = nil
+					_darkIconMessage = String.localized("This app has no dark icon in its asset catalog, so it can't be replaced.")
+				}
+			}
+		}
+	}
+
 	@ViewBuilder
 	private func _customizationOptions(for app: AppInfoPresentable) -> some View {
 		NBSection(.localized("Customization")) {
-			Menu {
-				Button(.localized("Select Alternative Icon")) { _isAltPickerPresenting = true }
-				Button(.localized("Choose from Files")) { _isFilePickerPresenting = true }
-				Button(.localized("Choose from Photos")) { _isImagePickerPresenting = true }
-			} label: {
-				if let icon = appIcon {
-					Image(uiImage: icon)
-						.appIconStyle(size: 55)
-				} else {
-					FRAppIconView(app: app, size: 55)
-				}
+			_iconRow(for: app)
+			if let dark = _darkIcon {
+				_darkIconRow(dark)
 			}
 			
 			_infoCell(.localized("Name"), desc: _temporaryOptions.appName ?? app.name) {
@@ -325,6 +493,7 @@ extension SigningView {
 			app,
 			using: _temporaryOptions,
 			icon: appIcon,
+			darkIcon: _darkIcon,
 			certificate: certificate,
 			progress: { stage, fraction in
 				SigningProgressCenter.shared.update(stage: stage, fraction: fraction)
