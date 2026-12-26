@@ -213,6 +213,7 @@ struct InstallPreviewView: View {
 			} catch {
                 await progressTask?.cancel()
 				await MainActor.run {
+					InstallProgressCenter.shared.log("Lỗi", error.localizedDescription, level: "E")
 					InstallProgressCenter.shared.fail()
 					UIAlertController.showAlertWithOk(
 						title: .localized("Install"),

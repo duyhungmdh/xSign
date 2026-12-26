@@ -191,13 +191,14 @@ struct LibraryView: View {
 			}
 			.sheet(item: $_selectedInstallAppPresenting) { app in
 				InstallPreviewView(app: app.base, isSharing: app.archive)
-					.presentationDetents([.height(210)])
+					// xSign v2.5.2: cài đặt cao bằng bảng ký; xuất .ipa giữ bảng nhỏ
+					.presentationDetents(app.archive ? [.height(210)] : XSignProcessLayout.detents)
 					.presentationDragIndicator(.visible)
 					.xsignSheetBackground()
 			}
 			// xSign v7.3: bấm "Bắt đầu ký" → màn hình ký hạ xuống → hiện hộp thoại tiến trình ký.
-			// Hộp thoại chỉ mở SAU khi màn hình ký đã đóng hẳn (onDismiss của fullScreenCover), nên không bị bỏ qua.
-			.fullScreenCover(isPresented: $_isSigningSheetPresenting, onDismiss: {
+			// Hộp thoại chỉ mở SAU khi màn hình ký đã đóng hẳn (onDismiss của hộp thoại), nên không bị bỏ qua.
+			.sheet(isPresented: $_isSigningSheetPresenting, onDismiss: {
 				if _signingProgress.phase != .running { _signingProgress.dismiss() }
 				// Ký & cài: hộp thoại ký đóng xong mới mở hộp thoại cài đặt
 				if _pendingInstallAfterSigning {
@@ -209,8 +210,11 @@ struct LibraryView: View {
 					}
 				}
 			}) {
-				// xSign v2.5.1: nền đen chạy nhật ký ở trên, hộp thoại gọn ở dưới
+				// xSign v2.5.2: bảng "Đang xử lý" có nhật ký, cùng kích thước với bảng cài
 				SigningSheetContent()
+					.presentationDetents(XSignProcessLayout.detents)
+					.presentationDragIndicator(.visible)
+					.xsignSheetBackground()
 			}
 			.onReceive(SigningProgressCenter.shared.$phase) { phase in
 				if phase == .running, !_isSigningSheetPresenting {

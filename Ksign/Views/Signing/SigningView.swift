@@ -32,6 +32,10 @@ struct SigningView: View {
 	@State private var _darkPhoto: PhotosPickerItem? = nil
 	@State private var _cropRequest: XSignIconCropRequest?
 	@State private var _darkIconMessage: String?
+	// xSign v2.5.2: menu biểu tượng tự vẽ, không che biểu tượng và bảng phía sau
+	@State private var _isIconMenuPresented = false
+	@State private var _isDarkMenuExpanded = false
+	@State private var _iconRowFrame: CGRect = .zero
 	
 	var signAndInstall: Bool = false
 	
@@ -77,6 +81,7 @@ struct SigningView: View {
 				_customizationProperties(for: app)
 			}
 			.disabled(_isSigning)
+			.overlay { _iconMenuOverlay() }
 			.safeAreaInset(edge: .bottom) {
 				if _isSigning {
 					Button() {
@@ -223,33 +228,12 @@ struct SigningView: View {
 
 // MARK: - Extension: View
 extension SigningView {
-	/// Hàng biểu tượng: bấm vào biểu tượng hoặc nút sửa để mở menu 4 tùy chọn
+	/// Hàng biểu tượng: bấm để mở menu 4 tùy chọn ngay bên dưới
 	@ViewBuilder
 	private func _iconRow(for app: AppInfoPresentable) -> some View {
-		Menu {
-			Button { _isFilePickerPresenting = true } label: {
-				Label(String.localized("Choose from Files"), systemImage: "folder")
-			}
-			Button { _isImagePickerPresenting = true } label: {
-				Label(String.localized("Choose and crop from Photos"), systemImage: "photo")
-			}
-			Menu {
-				Button { _isDarkFilePickerPresenting = true } label: {
-					Label(String.localized("Choose from Files"), systemImage: "folder")
-				}
-				Button { _isDarkImagePickerPresenting = true } label: {
-					Label(String.localized("Choose and crop from Photos"), systemImage: "photo")
-				}
-			} label: {
-				Label(String.localized("Change dark icon"), systemImage: "moon.stars")
-			}
-			Divider()
-			Button(role: .destructive) {
-				appIcon = nil
-				_darkIcon = nil
-			} label: {
-				Label(String.localized("Restore default"), systemImage: "arrow.uturn.backward")
-			}
+		Button {
+			_isDarkMenuExpanded = false
+			withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { _isIconMenuPresented = true }
 		} label: {
 			HStack(spacing: 12) {
 				ZStack(alignment: .bottomTrailing) {
@@ -271,11 +255,11 @@ extension SigningView {
 				VStack(alignment: .leading, spacing: 2) {
 					Text(verbatim: _temporaryOptions.appName ?? app.name ?? "")
 						.font(.headline)
-						.foregroundStyle(.primary)
+						.foregroundStyle(Color.primary)
 						.lineLimit(1)
 					Text(verbatim: _temporaryOptions.appIdentifier ?? app.identifier ?? "")
 						.font(.system(.caption, design: .monospaced))
-						.foregroundStyle(.secondary)
+						.foregroundStyle(Color.secondary)
 						.lineLimit(1)
 						.truncationMode(.middle)
 				}
@@ -290,6 +274,105 @@ extension SigningView {
 			}
 			.contentShape(Rectangle())
 		}
+		.buttonStyle(.borderless)
+		.background(
+			GeometryReader { geo in
+				Color.clear
+					.onAppear { _iconRowFrame = geo.frame(in: .global) }
+					.onChange(of: geo.frame(in: .global)) { _iconRowFrame = $0 }
+			}
+		)
+	}
+	
+	@ViewBuilder
+	private func _iconMenuOverlay() -> some View {
+		if _isIconMenuPresented {
+			GeometryReader { geo in
+				let origin = geo.frame(in: .global).origin
+				ZStack(alignment: .topLeading) {
+					// chạm ra ngoài để đóng; trong suốt nên bảng phía sau vẫn thấy rõ
+					Color.black.opacity(0.001)
+						.onTapGesture { _closeIconMenu() }
+					_iconMenuCard()
+						.frame(width: 250)
+						// giống ảnh mẫu: lệch phải và đè nhẹ lên nửa dưới biểu tượng
+						.offset(
+							x: _iconRowFrame.minX - origin.x + 32,
+							y: _iconRowFrame.minY - origin.y + 33
+						)
+						.transition(.scale(scale: 0.6, anchor: .topLeading).combined(with: .opacity))
+				}
+			}
+			.transition(.opacity)
+		}
+	}
+	
+	private func _iconMenuCard() -> some View {
+		VStack(spacing: 0) {
+			_iconMenuItem(String.localized("Choose from Files"), "folder") { _isFilePickerPresenting = true }
+			_iconMenuItem(String.localized("Choose and crop from Photos"), "photo") { _isImagePickerPresenting = true }
+			_iconMenuItem(
+				String.localized("Change dark icon"), "moon.stars.fill",
+				chevron: _isDarkMenuExpanded ? "chevron.down" : "chevron.right",
+				closes: false
+			) {
+				withAnimation(.easeInOut(duration: 0.2)) { _isDarkMenuExpanded.toggle() }
+			}
+			if _isDarkMenuExpanded {
+				_iconMenuItem(String.localized("Choose from Files"), "folder", indented: true) { _isDarkFilePickerPresenting = true }
+				_iconMenuItem(String.localized("Choose and crop from Photos"), "photo", indented: true) { _isDarkImagePickerPresenting = true }
+			}
+			Divider()
+				.padding(.horizontal, 22)
+				.padding(.vertical, 8)
+			_iconMenuItem(String.localized("Restore default"), "arrow.counterclockwise", destructive: true) {
+				appIcon = nil
+				_darkIcon = nil
+			}
+		}
+		.padding(.vertical, 8)
+		.modifier(XSignMenuGlass())
+	}
+	
+	private func _iconMenuItem(
+		_ title: String,
+		_ symbol: String,
+		indented: Bool = false,
+		chevron: String? = nil,
+		destructive: Bool = false,
+		closes: Bool = true,
+		action: @escaping () -> Void
+	) -> some View {
+		Button {
+			if closes { _closeIconMenu() }
+			action()
+		} label: {
+			HStack(spacing: 12) {
+				Image(systemName: symbol)
+					.font(.system(size: 18))
+					.foregroundStyle(destructive ? AnyShapeStyle(Color.red) : AnyShapeStyle(TintShapeStyle()))
+					.frame(width: 24)
+				Text(verbatim: title)
+					.foregroundStyle(destructive ? Color.red : Color.primary)
+					.lineLimit(1)
+					.minimumScaleFactor(0.8)
+				Spacer(minLength: 0)
+				if let chevron {
+					Image(systemName: chevron)
+						.font(.system(size: 13, weight: .semibold))
+						.foregroundStyle(Color.primary)
+				}
+			}
+			.padding(.leading, indented ? 44 : 24)
+			.padding(.trailing, 22)
+			.frame(height: 40)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+	}
+	
+	private func _closeIconMenu() {
+		withAnimation(.easeOut(duration: 0.15)) { _isIconMenuPresented = false }
 	}
 	
 	/// "Biểu tượng tối  Đã đặt" + mô tả + nút xoá
@@ -532,6 +615,22 @@ extension SigningView {
 					)
 				}
 			}
+		}
+	}
+}
+
+/// Khung menu kính mờ bo tròn lớn: iOS 26 dùng Liquid Glass, bản cũ dùng vật liệu mờ
+private struct XSignMenuGlass: ViewModifier {
+	func body(content: Content) -> some View {
+		let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
+		if #available(iOS 26.0, *) {
+			content
+				.glassEffect(.regular, in: shape)
+				.shadow(color: .black.opacity(0.12), radius: 20, y: 8)
+		} else {
+			content
+				.background(.regularMaterial, in: shape)
+				.shadow(color: .black.opacity(0.18), radius: 20, y: 8)
 		}
 	}
 }
