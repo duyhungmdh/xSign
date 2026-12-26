@@ -94,7 +94,6 @@ class ServerInstaller: Identifiable, ObservableObject {
 	}
 	
     private func _updateStatus(_ newStatus: InstallerStatusViewModel.InstallerStatus) {
-		XSignTiming.mark("install.status \(newStatus)")
 		DispatchQueue.main.async {
 			self.viewModel.status = newStatus
 		}

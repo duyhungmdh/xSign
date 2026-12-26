@@ -65,9 +65,7 @@ final class SigningHandler: NSObject {
 		print(appUrl)
 		print(movedAppURL)
 		
-		let timer = XSignTiming.begin()
 		try _fileManager.copyItem(at: appUrl, to: movedAppURL)
-		XSignTiming.end("sign.copy", timer)
 		_movedAppPath = movedAppURL
 		_report(1, 0.4)
 		print("[\(_uuid)] Moved Payload to: \(movedAppURL.path)")
@@ -78,7 +76,6 @@ final class SigningHandler: NSObject {
 			throw SigningFileHandlerError.appNotFound
 		}
 		
-		let modifyTimer = XSignTiming.begin()
 		_step(String.localized("Editing app info"))
 		guard
 			let infoDictionary = NSDictionary(
@@ -140,9 +137,9 @@ final class SigningHandler: NSObject {
 		
         _step(String.localized("Fixing dependencies"))
         // xSign v2.4.3: chỉ inject MỘT lần (trước đây gọi 2 lần: mỗi tweak bị chép / chèn lặp lại)
-        let injectTimer = XSignTiming.begin()
+        let injectStart = CFAbsoluteTimeGetCurrent()
         try await _inject(for: movedAppPath, with: _options.injectionFiles, with: _options)
-        _log("Tiêm", String(format: "Đã xử lý các plugin tiêm (%d tệp, %.1fs)", _options.injectionFiles.count, CFAbsoluteTimeGetCurrent() - injectTimer))
+        _log("Tiêm", String(format: "Đã xử lý các plugin tiêm (%d tệp, %.1fs)", _options.injectionFiles.count, CFAbsoluteTimeGetCurrent() - injectStart))
         
         if _options.experiment_supportLiquidGlass {
             try await _locateMachosAndChangeToSDK26(for: movedAppPath)
@@ -156,18 +153,16 @@ final class SigningHandler: NSObject {
         let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
         try await handler.disinject()
         _report(1, 1.0)
-		XSignTiming.end("sign.modify", modifyTimer)
 		_log("Hệ thống", "Chuẩn bị xong")
 		
 		if !_options.onlyModify {
 			_report(2, 0.05)
 			let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
-			let signTimer = XSignTiming.begin()
+			let signStart = CFAbsoluteTimeGetCurrent()
 			_step(String.localized("Signing app"))
 			_log("Zsign", "Bắt đầu ký")
 			defer {
-				XSignTiming.end("sign.zsign", signTimer)
-				_log("Zsign", String(format: "Ký xong (%.1fs)", CFAbsoluteTimeGetCurrent() - signTimer))
+				_log("Zsign", String(format: "Ký xong (%.1fs)", CFAbsoluteTimeGetCurrent() - signStart))
 			}
 			
 			if _options.doAdhocSigning {
@@ -180,13 +175,11 @@ final class SigningHandler: NSObject {
 		}
         _report(2, 1.0)
         _report(3, 0.15)
-        let finalizeTimer = XSignTiming.begin()
         _step(String.localized("Packaging"))
         try await self.move()
         _report(3, 0.6)
         try await self.addToDatabase()
         _report(3, 1.0)
-        XSignTiming.end("sign.finalize(move+db)", finalizeTimer)
 
         if let error = handler.hadError {
             throw error

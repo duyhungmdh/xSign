@@ -355,9 +355,12 @@ extension SigningView {
 	@ViewBuilder
 	private func _customizationOptions(for app: AppInfoPresentable) -> some View {
 		NBSection(.localized("Customization")) {
-			_iconRow(for: app)
-			if let dark = _darkIcon {
-				_darkIconRow(dark)
+			VStack(alignment: .leading, spacing: 12) {
+				_iconRow(for: app)
+				if let dark = _darkIcon {
+					Divider()
+					_darkIconRow(dark)
+				}
 			}
 			
 			_infoCell(.localized("Name"), desc: _temporaryOptions.appName ?? app.name) {

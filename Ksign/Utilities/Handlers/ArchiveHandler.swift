@@ -40,9 +40,7 @@ final class ArchiveHandler: NSObject {
 
 		try _fileManager.createDirectoryIfNeeded(at: payloadUrl)
 		
-		let timer = XSignTiming.begin()
 		try _fileManager.copyItem(at: appUrl, to: movedAppURL)
-		XSignTiming.end("pack.clone", timer)
 		_payloadUrl = payloadUrl
 	}
 	
@@ -56,7 +54,6 @@ final class ArchiveHandler: NSObject {
 			let zipUrl = self._uniqueWorkDir.appendingPathComponent("Archive.zip")
 			let ipaUrl = self._uniqueWorkDir.appendingPathComponent("Archive.ipa")
 			
-			let timer = XSignTiming.begin()
 			var lastPublished = -1.0
 			try await Zip.zipFiles(
 				paths: [payloadUrl],
@@ -72,7 +69,6 @@ final class ArchiveHandler: NSObject {
 						self.viewModel.packageProgress = progress
 					}
 				})
-			XSignTiming.end("pack.zip(level \(ArchiveHandler.getCompressionLevel()))", timer)
 			
 			try FileManager.default.moveItem(at: zipUrl, to: ipaUrl)
 			return ipaUrl

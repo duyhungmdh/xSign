@@ -798,23 +798,58 @@ struct SigningSheetContent: View {
 		return XSignShare.signedFileName(source: _center.app, signed: signed)
 	}
 	
-	private var _isActive: Bool { _center.phase == .running || _center.phase == .failed }
-	
-	private var _title: String {
-		switch _center.phase {
-		case .running: return String.localized("Processing")
-		case .failed: return String.localized("Error")
-		default: return String.localized("Completed")
+	var body: some View {
+		ZStack {
+			Color.black.ignoresSafeArea()
+			
+			VStack(spacing: 0) {
+				_chips
+				XSignSigningLog(lines: _center.logs)
+				_panel
+			}
 		}
 	}
 	
-	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			_topBar
+	/// Trên nền đen: đồng hồ bên trái, [Chạy nền] / [Đóng] bên phải
+	private var _chips: some View {
+		HStack {
+			TimelineView(.periodic(from: .now, by: 1)) { context in
+				Text(verbatim: _elapsed(until: _center.endDate ?? context.date))
+					.font(.system(.footnote, design: .monospaced))
+					.foregroundColor(Color.white.opacity(0.75))
+					.padding(.horizontal, 12)
+					.padding(.vertical, 6)
+					.background(Capsule().fill(Color.white.opacity(0.12)))
+			}
+			
+			Spacer()
+			
+			Button {
+				if _center.phase == .running {
+					NotificationCenter.default.post(name: NSNotification.Name("xsign.signingToBackground"), object: nil)
+				} else {
+					SigningProgressCenter.shared.dismiss()
+				}
+			} label: {
+				Text(_center.phase == .running ? String.localized("Run in background") : String.localized("Close"))
+					.font(.subheadline)
+					.foregroundColor(Color.white)
+					.padding(.horizontal, 14)
+					.padding(.vertical, 7)
+					.background(Capsule().fill(Color.white.opacity(0.18)))
+			}
+			.buttonStyle(.plain)
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 8)
+	}
+	
+	/// Hộp thoại gốc, gọn: không chừa khoảng trắng thừa bên dưới
+	private var _panel: some View {
+		VStack(alignment: .leading, spacing: 14) {
 			if let app = _center.app {
 				XSignSheetHeader(app: app, certificateName: _center.certificateName)
 			}
-			_stepRow
 			XSignStageProgress(
 				steps: _steps,
 				stage: _center.stage,
@@ -823,67 +858,19 @@ struct SigningSheetContent: View {
 				isDone: _center.phase == .done,
 				isFailed: _center.phase == .failed
 			)
-			if _center.showsLog, _isActive || !_center.showsResultActions {
-				XSignSigningLog(lines: _center.logs)
-			}
 			if _center.showsResultActions, _center.phase == .done, let signed = _signedApp {
 				_resultActions(signed)
 			}
 		}
 		.padding(.horizontal, 20)
-		.padding(.top, 20)
-		.padding(.bottom, 8)
-		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-		.background(XSignSheetBG.color.ignoresSafeArea())
-	}
-	
-	/// [Chạy nền]   Đang xử lý   [danh sách]
-	private var _topBar: some View {
-		ZStack {
-			Text(verbatim: _title).font(.headline)
-			HStack {
-				if _center.phase == .running {
-					Button {
-						NotificationCenter.default.post(name: NSNotification.Name("xsign.signingToBackground"), object: nil)
-					} label: {
-						Text(String.localized("Run in background"))
-							.font(.subheadline)
-							.padding(.horizontal, 14)
-							.padding(.vertical, 7)
-							.background(Capsule().fill(Color(.secondarySystemFill)))
-					}
-					.buttonStyle(.plain)
-					.foregroundStyle(.tint)
-				}
-				Spacer()
-				Button {
-					withAnimation(.snappy) { _center.showsLog.toggle() }
-				} label: {
-					Image(systemName: _center.showsLog ? "list.bullet.rectangle.fill" : "list.bullet.rectangle")
-						.font(.system(size: 17))
-						.frame(width: 34, height: 34)
-						.background(Circle().fill(Color(.secondarySystemFill)))
-				}
-				.buttonStyle(.plain)
-				.foregroundStyle(.tint)
-			}
-		}
-	}
-	
-	/// "Sửa phụ thuộc  Instagram          00:07"
-	private var _stepRow: some View {
-		HStack(alignment: .firstTextBaseline, spacing: 8) {
-			Text(verbatim: _center.stepTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-			if let name = _center.app?.name {
-				Text(verbatim: name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-			}
-			Spacer(minLength: 8)
-			TimelineView(.periodic(from: .now, by: 1)) { context in
-				Text(verbatim: _elapsed(until: _center.endDate ?? context.date))
-					.font(.system(.footnote, design: .monospaced))
-					.foregroundStyle(.secondary)
-			}
-		}
+		.padding(.top, 18)
+		.padding(.bottom, 12)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(
+			XSignTopRounded(radius: 28)
+				.fill(XSignSheetBG.color)
+				.ignoresSafeArea(edges: .bottom)
+		)
 	}
 	
 	private func _elapsed(until end: Date) -> String {
@@ -943,30 +930,58 @@ struct SigningSheetContent: View {
 	}
 }
 
-/// Nhật ký ký: chữ đơn cách, tự cuộn xuống dòng mới nhất
+/// Bo hai góc trên
+struct XSignTopRounded: Shape {
+	var radius: CGFloat
+	
+	func path(in rect: CGRect) -> Path {
+		Path(UIBezierPath(
+			roundedRect: rect,
+			byRoundingCorners: [.topLeft, .topRight],
+			cornerRadii: CGSize(width: radius, height: radius)
+		).cgPath)
+	}
+}
+
+/// Nhật ký ký trên nền đen: giờ + mức độ màu xám, nội dung màu trắng, tự cuộn xuống dòng mới nhất
 struct XSignSigningLog: View {
 	let lines: [String]
 	
 	var body: some View {
 		ScrollViewReader { proxy in
 			ScrollView {
-				LazyVStack(alignment: .leading, spacing: 1) {
+				LazyVStack(alignment: .leading, spacing: 3) {
 					ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-						Text(verbatim: line)
-							.font(.system(size: 11, design: .monospaced))
-							.foregroundStyle(.secondary)
-							.frame(maxWidth: .infinity, alignment: .leading)
-							.textSelection(.enabled)
+						if line.contains("────") {
+							Rectangle()
+								.fill(Color.white.opacity(0.7))
+								.frame(height: 1)
+								.padding(.vertical, 5)
+						} else {
+							_styled(line)
+								.frame(maxWidth: .infinity, alignment: .leading)
+								.textSelection(.enabled)
+						}
 					}
 					Color.clear.frame(height: 1).id("xsign.log.end")
 				}
-				.padding(10)
+				.padding(.horizontal, 16)
+				.padding(.vertical, 10)
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
-			.background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemFill)))
 			.onChange(of: lines.count) { _ in
 				withAnimation(.linear(duration: 0.1)) { proxy.scrollTo("xsign.log.end", anchor: .bottom) }
 			}
 		}
+	}
+	
+	/// "10:07:59.041 I ..." -> giờ + mức độ xám, phần còn lại trắng
+	private func _styled(_ line: String) -> Text {
+		let font = Font.system(size: 12, design: .monospaced)
+		guard line.count > 15 else { return Text(verbatim: line).font(font).foregroundColor(Color.white) }
+		
+		let split = line.index(line.startIndex, offsetBy: 15)
+		return Text(verbatim: String(line[..<split])).font(font).foregroundColor(Color.white.opacity(0.5))
+			+ Text(verbatim: String(line[split...])).font(font).foregroundColor(Color.white)
 	}
 }
