@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Icon sáng" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Light icon" } }, "vi" : { "stringUnit" : { "state" : "translated", "value" : "Icon sáng" } } } },
+    "Icon tối" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Dark icon" } }, "vi" : { "stringUnit" : { "state" : "translated", "value" : "Icon tối" } } } },
+    "Không" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "None" } }, "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không" } } } },
+
     "Dark icon unsupported" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "This app's dark icon can't be replaced. You can still change the main icon." } },
