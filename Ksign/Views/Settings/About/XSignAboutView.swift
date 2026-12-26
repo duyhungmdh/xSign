@@ -10,7 +10,7 @@ import NimbleViews
 
 struct XSignAboutView: View {
 	/// Lấy từ MARKETING_VERSION trong project.pbxproj nên đổi một chỗ là khớp mọi nơi
-	private let _version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.6.1"
+	private let _version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.0"
 	private let _buildID = "mdh.xsign"
 	private let _author = "Mai Hồng Vũ"
 	

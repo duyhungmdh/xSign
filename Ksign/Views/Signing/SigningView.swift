@@ -382,9 +382,10 @@ extension SigningView {
 			Image(uiImage: icon)
 				.resizable()
 				.scaledToFill()
-				.frame(width: 62, height: 62)
-				.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-				.overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+				// xSign v2.7.0: bằng biểu tượng chính (55), thêm viền tối để nhận biết
+				.frame(width: 55, height: 55)
+				.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+				.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.xsignDarkIconBorder, lineWidth: 3))
 			
 			VStack(alignment: .leading, spacing: 4) {
 				HStack(spacing: 6) {
