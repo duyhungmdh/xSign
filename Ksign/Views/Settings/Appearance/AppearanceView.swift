@@ -310,7 +310,7 @@ extension AppearanceView {
 /// Mỗi cặp sáng/tối là một bộ `.appiconset` đóng sẵn: `XIcon_<sáng>_<tối>`.
 /// Riêng Finder + xSign v1 là bộ mặc định `AppIcon`.
 enum XSignLightIcon: String, CaseIterable, Identifiable {
-    case finder, xcode, v1, v2, v3
+    case finder, xcode, v1
     
     var id: String { rawValue }
     var previewName: String { "IconPreview_\(rawValue)" }
@@ -318,19 +318,17 @@ enum XSignLightIcon: String, CaseIterable, Identifiable {
         switch self {
         case .finder: return "Finder"
         case .xcode: return "xCode"
-        case .v1: return "xSign v1"
-        case .v2: return "xSign v2"
-        case .v3: return "xSign v3"
+        case .v1: return "xSign"
         }
     }
 }
 
 enum XSignDarkIcon: String, CaseIterable, Identifiable {
-    case off = "none", v1, v2, v3
+    case off = "none", v1
     
     var id: String { rawValue }
     var previewName: String? { self == .off ? nil : "IconPreview_\(rawValue)" }
-    var title: String { self == .off ? "" : "xSign \(rawValue)" }
+    var title: String { self == .off ? "" : "xSign" }
 }
 
 struct XSignIconChoice: Equatable {
